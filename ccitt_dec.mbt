@@ -66,25 +66,36 @@ fn read_eol(reader : BitReader) -> Unit raise CodecError {
 }
 
 ///|
-fn read_marker(
-  reader : BitReader,
-  encoding : FaxEncoding,
-) -> Unit raise CodecError {
-  let count = if encoding is G4 { 2 } else { 6 }
-  for _ in 0..<count {
-    read_eol(reader)
-    if encoding is G3_2D(_) && reader.bit() != 1 {
+fn read_eofb(reader : BitReader) -> Unit raise CodecError {
+  for _ in 0..<2 {
+    let offset = reader.offset
+    let word = reader.peek(0, 12)
+    reader.advance(12)
+    if word != Some(1) {
+      raise InvalidCodeword(offset, reader.row)
+    }
+  }
+}
+
+///|
+fn finish_rtc(reader : BitReader, mixed : Bool) -> Unit raise CodecError {
+  // The first EOL has already been consumed at the scanline boundary.
+  for index in 0..<6 {
+    if index != 0 {
+      read_eol(reader)
+    }
+    if mixed && reader.bit() != 1 {
       raise InvalidCodeword(reader.offset - 1L, reader.row)
     }
   }
 }
 
 ///|
-fn at_marker(reader : BitReader, encoding : FaxEncoding) -> Bool {
-  if encoding is G3_2D(_) {
-    reader.peek(0, 13) == Some(3) && reader.peek(13, 13) == Some(3)
+fn starts_rtc_tail(reader : BitReader, mixed : Bool) -> Bool {
+  if mixed {
+    reader.peek(0, 12) == Some(0x800)
   } else {
-    reader.peek(0, 24) == Some(0x001001)
+    reader.peek(0, 11) == Some(0)
   }
 }
 
@@ -138,35 +149,38 @@ fn decode_bare(
   let output = @buffer.new()
   let tiff_filled_eol = tiff && params.end_of_line && params.encoded_byte_align
   let mut reference = []
-  let mut consecutive_2d = 0
-  while params.rows == 0 || reader.row < params.rows {
-    if params.rows == 0 && at_marker(reader, params.encoding) {
+  while params.end_of_block || reader.row < params.rows {
+    let initial_zeros = reader.peek(0, 11) == Some(0)
+    if params.end_of_block && params.encoding is G4 && initial_zeros {
+      read_eofb(reader)
       break
+    }
+    if !(params.encoding is G4) &&
+      (params.end_of_line || (!tiff && initial_zeros)) {
+      read_eol(reader)
+      if tiff_filled_eol && (reader.offset & 7L) != 0L {
+        raise InvalidCodeword(reader.offset, reader.row)
+      }
+      let mixed = params.encoding is G3_2D(_)
+      if params.end_of_block && starts_rtc_tail(reader, mixed) {
+        finish_rtc(reader, mixed)
+        break
+      }
     }
     if reader.row == 2147483647 {
       raise LimitExceeded("image height")
     }
-    if params.rows == 0 {
+    if params.end_of_block {
       ignore(checked_stride(params.columns, reader.row + 1, limits))
-    }
-    if !(params.encoding is G4) {
-      if params.end_of_line || (!tiff && reader.peek(0, 11) == Some(0)) {
-        read_eol(reader)
-        if tiff_filled_eol && (reader.offset & 7L) != 0L {
-          raise InvalidCodeword(reader.offset, reader.row)
-        }
-      }
     }
     let changes = match params.encoding {
       G3_1D => read_mh(reader, params.columns)
       G4 => read_2d(reader, reference, params.columns)
-      G3_2D(k) =>
+      G3_2D(_) =>
         if reader.bit() == 1 {
-          consecutive_2d = 0
           read_mh(reader, params.columns)
         } else {
-          consecutive_2d += 1
-          if reader.row == 0 || consecutive_2d >= k {
+          if reader.row == 0 {
             raise InvalidCodeword(reader.offset - 1L, reader.row)
           }
           read_2d(reader, reference, params.columns)
@@ -178,9 +192,6 @@ fn decode_bare(
     append_row(output, changes, params, stride)
     reference = changes
     reader.next_row()
-  }
-  if params.end_of_block {
-    read_marker(reader, params.encoding)
   }
   if reader.row == 0 {
     raise InvalidParam("fax stream has no scanlines")

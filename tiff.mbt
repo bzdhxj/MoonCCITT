@@ -174,7 +174,7 @@ fn read_tiff(data : Bytes, limits : Limits) -> TiffPage raise CodecError {
       if (group3_options & 1L) == 0L {
         G3_1D
       } else {
-        G3_2D(2147483647)
+        G3_2D(1)
       }
     }
     4L => {

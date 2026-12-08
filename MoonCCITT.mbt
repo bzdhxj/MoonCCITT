@@ -9,7 +9,7 @@ pub struct BitImage {
 }
 
 ///|
-/// The ITU-T compression mode and (for MR) the maximum interval between MH rows.
+/// The ITU-T compression mode and (for MR encoding) the interval between MH rows.
 #derive(Eq, Debug)
 pub(all) enum FaxEncoding {
   G3_1D
@@ -18,8 +18,8 @@ pub(all) enum FaxEncoding {
 }
 
 ///|
-/// Parameters for a bare CCITT stream. A zero row count denotes a stream
-/// terminated by its end marker. The bitmap API always uses black as one.
+/// Parameters for a bare CCITT stream. When end_of_block is set, the decoder
+/// gets the height from the end marker. The bitmap always uses black as one.
 #derive(Eq, Debug)
 pub(all) struct FaxParams {
   encoding : FaxEncoding
