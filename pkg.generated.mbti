@@ -1,11 +1,63 @@
 // Generated using `moon info`, DON'T EDIT IT
 package "Ag108/MoonCCITT"
 
+import {
+  "moonbitlang/core/debug",
+}
+
 // Values
 
 // Errors
+#derive(Eq, @debug.Debug)
+pub suberror CodecError {
+  InvalidParam(String)
+  LimitExceeded(String)
+  InvalidCodeword(Int64, Int32)
+  UnexpectedEof(Int64, Int32)
+  CorruptContainer(String)
+  Unsupported(String)
+}
 
 // Types and methods
+#derive(Eq, @debug.Debug)
+pub struct BitImage {
+  width : Int32
+  height : Int32
+  data : Bytes
+}
+pub fn BitImage::new(Int32, Int32, Bytes, limits? : Limits) -> Result[Self, CodecError]
+
+#derive(Eq, @debug.Debug)
+pub(all) enum FaxEncoding {
+  G3_1D
+  G3_2D(Int32)
+  G4
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct FaxParams {
+  encoding : FaxEncoding
+  columns : Int32
+  rows : Int32
+  black_is_1 : Bool
+  encoded_byte_align : Bool
+  end_of_line : Bool
+  end_of_block : Bool
+  lsb_first : Bool
+  damaged_rows_before_error : Int32
+}
+pub fn FaxParams::new(Int32, Int32, encoding? : FaxEncoding, black_is_1? : Bool, encoded_byte_align? : Bool, end_of_line? : Bool, end_of_block? : Bool, lsb_first? : Bool) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Limits {
+  max_width : Int32
+  max_height : Int32
+  max_pixels : Int64
+  max_input_bytes : Int32
+  max_output_bytes : Int32
+  max_code_steps : Int64
+}
+pub fn Limits::default() -> Self
 
 // Type aliases
 
