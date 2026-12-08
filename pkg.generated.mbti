@@ -8,6 +8,8 @@ import {
 // Values
 pub fn decode_ccitt(Bytes, FaxParams, limits? : Limits) -> Result[BitImage, CodecError]
 
+pub fn encode_ccitt(BitImage, FaxParams, limits? : Limits) -> Result[Bytes, CodecError]
+
 // Errors
 #derive(Eq, @debug.Debug)
 pub suberror CodecError {
