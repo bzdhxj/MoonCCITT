@@ -137,6 +137,8 @@ fn decode_bare(
   let reader = BitReader::new(data, params.lsb_first, limits)
   let output = @buffer.new()
   let tiff_filled_eol = tiff && params.end_of_line && params.encoded_byte_align
+  let mut reference = []
+  let mut consecutive_2d = 0
   while params.rows == 0 || reader.row < params.rows {
     if params.rows == 0 && at_marker(reader, params.encoding) {
       break
@@ -147,18 +149,34 @@ fn decode_bare(
     if params.rows == 0 {
       ignore(checked_stride(params.columns, reader.row + 1, limits))
     }
-    if params.encoding is G3_1D {
+    if !(params.encoding is G4) {
       if params.end_of_line || (!tiff && reader.peek(0, 11) == Some(0)) {
         read_eol(reader)
+        if tiff_filled_eol && (reader.offset & 7L) != 0L {
+          raise InvalidCodeword(reader.offset, reader.row)
+        }
       }
-    } else {
-      raise Unsupported("two-dimensional stream")
     }
-    let changes = read_mh(reader, params.columns)
+    let changes = match params.encoding {
+      G3_1D => read_mh(reader, params.columns)
+      G4 => read_2d(reader, reference, params.columns)
+      G3_2D(k) =>
+        if reader.bit() == 1 {
+          consecutive_2d = 0
+          read_mh(reader, params.columns)
+        } else {
+          consecutive_2d += 1
+          if reader.row == 0 || consecutive_2d >= k {
+            raise InvalidCodeword(reader.offset - 1L, reader.row)
+          }
+          read_2d(reader, reference, params.columns)
+        }
+    }
     if params.encoded_byte_align && !tiff_filled_eol {
       reader.align()
     }
     append_row(output, changes, params, stride)
+    reference = changes
     reader.next_row()
   }
   if params.end_of_block {
