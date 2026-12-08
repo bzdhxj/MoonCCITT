@@ -1,0 +1,23 @@
+MoonCCITT's CCITT tables encode the bit patterns defined by ITU-T T.4
+(07/2003), Tables 2, 3a, 3b and 4, and ITU-T T.6 (11/1988), Table 1.
+https://www.itu.int/rec/T-REC-T.4-200307-I/en
+https://www.itu.int/rec/T-REC-T.6-198811-I/en
+
+The test corpus contains 16 bilevel renderings of US government publications
+in the public domain. The original PDFs are available at the following URLs.
+Page numbers count the physical PDF pages starting at one.
+
+FIPS PUB 150, pages 5–14
+https://www.govinfo.gov/content/pkg/GOVPUB-C13-3ed1c7d584818a026c71027321bb03b2/pdf/GOVPUB-C13-3ed1c7d584818a026c71027321bb03b2.pdf
+PDF SHA-256 13f4bb4f9caebfb39cf44c822c756acb8299e52f336c6d93ec02218e78b34b04
+
+NISTIR 6245, pages 84–89, samples of scanned Federal Register pages
+https://nvlpubs.nist.gov/nistpubs/Legacy/IR/nistir6245.pdf
+PDF SHA-256 79180b3f14d4a72ba9709f4a5a82355b85050daa681e05218f135b731b06274d
+
+Each page was rendered with Poppler pdftoppm 26.11.0 and -mono -r 144.
+The fixed rendered PBM inputs and their SHA-256 hashes are in tests/corpus.
+
+The external differential test uses libtiff 4.7.0, distributed separately
+under the libtiff license. None of its source or binaries are included.
+https://gitlab.com/libtiff/libtiff/-/blob/v4.7.0/LICENSE.md
