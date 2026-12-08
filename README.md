@@ -28,7 +28,7 @@ moon build --target native --release cmd/moonccitt
 moon run --target native cmd/moonccitt -- --help
 ```
 
-The release binary is `_build/native/release/build/cmd/moonccitt/moonccitt`. On Windows the binary ends in `.exe`. The `moon run` invocations below also work from the checkout on either platform.
+The pinned MoonBit toolchain writes the release binary to `_build/native/release/build/cmd/moonccitt/moonccitt.exe` on Windows and Linux. The `moon run` invocations below work from the checkout on either platform.
 
 ### Convert a scanned page to Group 4 TIFF and back
 
@@ -117,12 +117,12 @@ moon test --target js
 python tests/run_examples.py --example g4_roundtrip
 ```
 
-To run the CLI smoke test and the full example suite, supply the release executable to the scripts below. Replace the path with its `.exe` variant on Windows. The interop example and the full corpus check require `tiffcp` and `tiff2rgba` from libtiff `4.7.0` on `PATH`.
+To run the CLI smoke test and the full example suite, supply the release executable to the scripts below. The interop example and the full corpus check require `tiffcp` and `tiff2rgba` from libtiff `4.7.0` on `PATH`.
 
 ```sh
-python tests/cli_smoke.py _build/native/release/build/cmd/moonccitt/moonccitt
-python tests/run_examples.py --cli _build/native/release/build/cmd/moonccitt/moonccitt
-python tests/libtiff_interop.py _build/native/release/build/cmd/moonccitt/moonccitt --jobs 2
+python tests/cli_smoke.py _build/native/release/build/cmd/moonccitt/moonccitt.exe
+python tests/run_examples.py --cli _build/native/release/build/cmd/moonccitt/moonccitt.exe
+python tests/libtiff_interop.py _build/native/release/build/cmd/moonccitt/moonccitt.exe --jobs 2
 ```
 
 The interop script verifies the hashes of 16 fixed pages, then compares decoded dimensions and canonical pixel SHA-256 values in both directions for MH, MR and MMR. The recorded run matched all 96 pixel checks. Group 4 compressed strip sizes also matched libtiff on every page. The script writes a CSV report that can be compared with the checked-in results. [Per-page results](tests/corpus/libtiff-4.7.0.csv) · [Corpus provenance and third-party notices](THIRD_PARTY_NOTICES)
