@@ -6,9 +6,13 @@ import {
 }
 
 // Values
+pub fn bitimage_to_pbm(BitImage, limits? : Limits) -> Result[Bytes, CodecError]
+
 pub fn decode_ccitt(Bytes, FaxParams, limits? : Limits) -> Result[BitImage, CodecError]
 
 pub fn encode_ccitt(BitImage, FaxParams, limits? : Limits) -> Result[Bytes, CodecError]
+
+pub fn pbm_to_bitimage(Bytes, limits? : Limits) -> Result[BitImage, CodecError]
 
 // Errors
 #derive(Eq, @debug.Debug)
