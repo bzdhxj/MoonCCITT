@@ -6,6 +6,7 @@ import {
 }
 
 // Values
+pub fn decode_ccitt(Bytes, FaxParams, limits? : Limits) -> Result[BitImage, CodecError]
 
 // Errors
 #derive(Eq, @debug.Debug)
