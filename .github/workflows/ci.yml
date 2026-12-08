@@ -43,7 +43,8 @@ jobs:
     steps:
       - run: |
           apt-get update
-          apt-get install -y --no-install-recommends ca-certificates curl git gcc libc6-dev libtiff-tools python3
+          apt-get install -y --no-install-recommends \
+            ca-certificates curl git gcc libc6-dev libtiff-tools nodejs python3
       - uses: actions/checkout@v6
       - uses: hustcer/setup-moonbit@v1.26
         with:
