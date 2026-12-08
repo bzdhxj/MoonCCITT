@@ -1,5 +1,0 @@
-// import {
-//   "Ag108/MoonCCITT" @lib,
-// }
-
-pkgtype(kind: "executable")
