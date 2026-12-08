@@ -10,7 +10,13 @@ pub fn bitimage_to_pbm(BitImage, limits? : Limits) -> Result[Bytes, CodecError]
 
 pub fn decode_ccitt(Bytes, FaxParams, limits? : Limits) -> Result[BitImage, CodecError]
 
+pub fn decode_tiff_bilevel(Bytes, limits? : Limits) -> Result[TiffPage, CodecError]
+
 pub fn encode_ccitt(BitImage, FaxParams, limits? : Limits) -> Result[Bytes, CodecError]
+
+pub fn encode_tiff_bilevel(BitImage, options? : TiffOptions, limits? : Limits) -> Result[Bytes, CodecError]
+
+pub fn encode_tiff_g4(BitImage, limits? : Limits) -> Result[Bytes, CodecError]
 
 pub fn pbm_to_bitimage(Bytes, limits? : Limits) -> Result[BitImage, CodecError]
 
@@ -65,6 +71,30 @@ pub(all) struct Limits {
   max_code_steps : Int64
 }
 pub fn Limits::default() -> Self
+
+pub(all) enum TiffCompression {
+  Rle
+  Group3
+  Group3_2D(Int32)
+  Group4
+}
+
+pub(all) struct TiffOptions {
+  compression : TiffCompression
+  lsb_first : Bool
+  black_is_1 : Bool
+  g3_fill_bits : Bool
+}
+pub fn TiffOptions::new(compression? : TiffCompression, lsb_first? : Bool, black_is_1? : Bool, g3_fill_bits? : Bool) -> Self
+
+pub struct TiffPage {
+  image : BitImage
+  compression : Int32
+  two_dimensional : Bool
+  lsb_first : Bool
+  black_is_1 : Bool
+  strip_bytes : Int32
+}
 
 // Type aliases
 
