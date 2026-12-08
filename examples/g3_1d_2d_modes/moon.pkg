@@ -1,0 +1,5 @@
+import {
+  "Ag108/MoonCCITT" @fax,
+}
+
+pkgtype(kind: "executable")

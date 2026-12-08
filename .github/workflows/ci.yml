@@ -49,6 +49,7 @@ jobs:
       - run: |
           python3 tests/libtiff_interop.py _build/native/release/build/cmd/moonccitt/moonccitt --jobs 2
           cmp tests/corpus/libtiff-4.7.0.csv _build/libtiff-interop.csv
+      - run: python3 tests/run_examples.py --cli _build/native/release/build/cmd/moonccitt/moonccitt
       - uses: actions/upload-artifact@v4
         with:
           name: libtiff-interop
