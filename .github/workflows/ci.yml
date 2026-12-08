@@ -8,6 +8,7 @@ permissions:
 jobs:
   test:
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
         target: [native, js]
@@ -17,6 +18,7 @@ jobs:
       - uses: hustcer/setup-moonbit@v1.26
         with:
           version: '0.10.20+65efd5b93'
+          core-version: '0.10.20+65efd5b93'
       - run: moon fmt --check
       - run: moon check --target ${{ matrix.target }} --warn-list +73
       - run: moon test --target ${{ matrix.target }}
@@ -45,6 +47,7 @@ jobs:
       - uses: hustcer/setup-moonbit@v1.26
         with:
           version: '0.10.20+65efd5b93'
+          core-version: '0.10.20+65efd5b93'
       - run: moon build --target native --release cmd/moonccitt
       - run: |
           python3 tests/libtiff_interop.py _build/native/release/build/cmd/moonccitt/moonccitt --jobs 2
