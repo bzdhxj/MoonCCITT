@@ -1,0 +1,22 @@
+name: CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        target: [native, js]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: hustcer/setup-moonbit@v1.26
+        with:
+          version: '0.10.20+65efd5b93'
+      - run: moon fmt --check
+      - run: moon check --target ${{ matrix.target }} --warn-list +73
+      - run: moon test --target ${{ matrix.target }}
