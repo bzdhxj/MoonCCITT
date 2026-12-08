@@ -16,7 +16,7 @@ suberror UsageError {
 
 ///|
 fn parse_args(args : ArrayView[String]) -> Map[String, String] raise UsageError {
-  let options : Map[String, String] = {}
+  let options : Map[String, String] = Map([])
   for rest = args {
     match rest {
       [] => break
@@ -254,8 +254,7 @@ async fn run_cli(verb : String, options : Map[String, String]) -> Unit {
   }
   if options.contains("--json") {
     @stdio.stdout.text.write(json)
-  } else if verb == "inspect" {
-    let format = info["format"].as_string().unwrap_or("")
+  } else if verb == "inspect" && info["format"] is String(format) {
     println("\{format} \{image.width} × \{image.height}")
   }
 }

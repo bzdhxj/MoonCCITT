@@ -38,7 +38,7 @@ test "TIFF rejects truncated IFD and out-of-range strip" {
   )
   let image = @MoonCCITT.BitImage::new(8, 1, b"\x00").unwrap()
   let encoded = @MoonCCITT.encode_tiff_g4(image).unwrap()
-  let truncated = encoded[:encoded.length() - 1].to_bytes()
+  let truncated = encoded[:encoded.length() - 1].to_owned()
   assert_true(
     @MoonCCITT.decode_tiff_bilevel(truncated) is Err(CorruptContainer(_)),
   )

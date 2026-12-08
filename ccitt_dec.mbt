@@ -134,7 +134,7 @@ fn append_row(
     }
     left = right
   }
-  output.write_bytes(Bytes::from_fixedarray(line)[:])
+  output.write_bytes(Bytes::from_array(line[:])[:])
 }
 
 ///|
@@ -146,7 +146,7 @@ fn decode_bare(
 ) -> BitImage raise CodecError {
   let stride = validate_fax(params, limits)
   let reader = BitReader::new(data, params.lsb_first, limits)
-  let output = @buffer.new()
+  let output = Buffer()
   let tiff_filled_eol = tiff && params.end_of_line && params.encoded_byte_align
   let mut reference = []
   while params.end_of_block || reader.row < params.rows {

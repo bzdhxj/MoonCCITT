@@ -102,7 +102,7 @@ priv struct BitWriter {
 
 ///|
 fn BitWriter::new(lsb : Bool, limits : Limits) -> BitWriter {
-  { bytes: @buffer.new(), lsb, limits, pending: 0, offset: 0L, }
+  { bytes: Buffer(), lsb, limits, pending: 0, offset: 0L, }
 }
 
 ///|

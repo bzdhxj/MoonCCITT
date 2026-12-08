@@ -97,7 +97,7 @@ fn read_tiff(data : Bytes, limits : Limits) -> TiffPage raise CodecError {
   if tiff_number(data, (ifd_end - 4L).to_int(), 4, big_endian) != 0L {
     raise Unsupported("multiple TIFF pages")
   }
-  let fields : Map[Int32, Int64] = {}
+  let fields : Map[Int32, Int64] = Map([])
   for index in 0..<count {
     let entry = ifd.to_int() + 2 + index * 12
     let tag = tiff_number(data, entry, 2, big_endian).to_int()
@@ -205,7 +205,7 @@ fn read_tiff(data : Bytes, limits : Limits) -> TiffPage raise CodecError {
     end_of_line=compression == 3L,
     end_of_block=false,
   )
-  let strip = data[offset.to_int():strip_end.to_int()].to_bytes()
+  let strip = data[offset.to_int():strip_end.to_int()].to_owned()
   let image = decode_bare(strip, params, limits, true)
   {
     image,
@@ -272,7 +272,7 @@ fn write_tiff(
   if strip.length() > limits.max_output_bytes - offset {
     raise LimitExceeded("TIFF output bytes")
   }
-  let out = @buffer.new(size_hint=offset + strip.length())
+  let out = Buffer(size_hint=offset + strip.length())
   out.write_bytes(b"II\x2a\x00"[:])
   out.write_int_le(8)
   out.write_uint16_le(tags.length().to_uint16())
