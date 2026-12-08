@@ -20,3 +20,36 @@ jobs:
       - run: moon fmt --check
       - run: moon check --target ${{ matrix.target }} --warn-list +73
       - run: moon test --target ${{ matrix.target }}
+      - name: Check generated interfaces
+        if: matrix.target == 'native'
+        run: |
+          moon info --target native
+          git diff --exit-code -- '*.mbti'
+      - name: Smoke-test native CLI
+        if: matrix.target == 'native'
+        shell: bash
+        run: |
+          moon build --target native --release cmd/moonccitt
+          cli=_build/native/release/build/cmd/moonccitt/moonccitt
+          if [[ "$RUNNER_OS" == Windows ]]; then cli="$cli.exe"; fi
+          python tests/cli_smoke.py "$cli"
+
+  libtiff:
+    runs-on: ubuntu-latest
+    container: debian:trixie-slim
+    steps:
+      - run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl git gcc libtiff-tools python3
+      - uses: actions/checkout@v6
+      - uses: hustcer/setup-moonbit@v1.26
+        with:
+          version: '0.10.20+65efd5b93'
+      - run: moon build --target native --release cmd/moonccitt
+      - run: |
+          python3 tests/libtiff_interop.py _build/native/release/build/cmd/moonccitt/moonccitt --jobs 2
+          cmp tests/corpus/libtiff-4.7.0.csv _build/libtiff-interop.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libtiff-interop
+          path: _build/libtiff-interop.csv
