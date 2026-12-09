@@ -78,19 +78,19 @@ Successful `--json` output is written to standard output. Failures exit with sta
 
 ## Embed the library
 
-The module path is `Ag108/MoonCCITT`. Its core APIs operate on `Bytes` and return `Result[T, CodecError]`. From a separate consumer module, add the dependency to `moon.mod` and import the root package in `moon.pkg`.
+The module path is `bzdhxj/MoonCCITT`. Its core APIs operate on `Bytes` and return `Result[T, CodecError]`. From a separate consumer module, add the dependency to `moon.mod` and import the root package in `moon.pkg`.
 
 ```moonbit
 // moon.mod
 import {
-  "Ag108/MoonCCITT@0.1.0",
+  "bzdhxj/MoonCCITT@0.1.0",
 }
 ```
 
 ```moonbit
 // moon.pkg
 import {
-  "Ag108/MoonCCITT" @MoonCCITT,
+  "bzdhxj/MoonCCITT" @MoonCCITT,
 }
 ```
 

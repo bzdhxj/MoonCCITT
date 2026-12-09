@@ -4,12 +4,12 @@ MoonCCITT encodes and decodes one-bit document images with CCITT Group 3 and Gro
 
 ## Add the library
 
-The module is `Ag108/MoonCCITT`. For a registry release, use `moon add Ag108/MoonCCITT` or pin the version in your `moon.mod`. This guide describes `0.1.0`.
+The module is `bzdhxj/MoonCCITT`. For a registry release, use `moon add bzdhxj/MoonCCITT` or pin the version in your `moon.mod`. This guide describes `0.1.0`.
 
 ```moonbit nocheck
 ///|
 import {
-  "Ag108/MoonCCITT@0.1.0",
+  "bzdhxj/MoonCCITT@0.1.0",
 }
 ```
 
@@ -18,7 +18,7 @@ Import the root package in the consuming package's `moon.pkg`. The examples belo
 ```moonbit nocheck
 ///|
 import {
-  "Ag108/MoonCCITT",
+  "bzdhxj/MoonCCITT",
 }
 ```
 

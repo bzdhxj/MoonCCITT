@@ -20,7 +20,7 @@ def run_external_g4():
         (consumer / "moon.mod").write_text(
             'name = "local/moonccitt-smoke"\n'
             'version = "0.1.0"\n'
-            'import { "Ag108/MoonCCITT@0.1.0" }\n',
+            'import { "bzdhxj/MoonCCITT@0.1.0" }\n',
             encoding="utf-8",
         )
         subprocess.run(["moon", "work", "init", str(consumer), str(ROOT)], cwd=temp, check=True, timeout=30)

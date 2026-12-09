@@ -9,7 +9,7 @@
 //   "moonbitlang/x@0.4.6",
 // }
 
-name = "Ag108/MoonCCITT"
+name = "bzdhxj/MoonCCITT"
 
 version = "0.1.0"
 

@@ -1,5 +1,5 @@
 import {
-  "Ag108/MoonCCITT" @fax,
+  "bzdhxj/MoonCCITT" @fax,
 }
 
 pkgtype(kind: "executable")
