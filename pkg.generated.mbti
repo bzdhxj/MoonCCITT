@@ -10,13 +10,23 @@ pub fn bitimage_to_pbm(BitImage, limits? : Limits) -> Result[Bytes, CodecError]
 
 pub fn decode_ccitt(Bytes, FaxParams, limits? : Limits) -> Result[BitImage, CodecError]
 
+pub fn decode_jbig2(Bytes, globals? : Bytes, limits? : Limits) -> Result[BitImage, CodecError]
+
+pub fn decode_pdf_ccitt(Bytes, params? : PdfCcittParams, limits? : Limits) -> Result[BitImage, CodecError]
+
+pub fn decode_pdf_jbig2(Bytes, params? : PdfJbig2Params, limits? : Limits) -> Result[BitImage, CodecError]
+
 pub fn decode_tiff_bilevel(Bytes, limits? : Limits) -> Result[TiffPage, CodecError]
+
+pub fn decode_tiff_pages(Bytes, limits? : Limits) -> Result[Array[TiffPage], CodecError]
 
 pub fn encode_ccitt(BitImage, FaxParams, limits? : Limits) -> Result[Bytes, CodecError]
 
 pub fn encode_tiff_bilevel(BitImage, options? : TiffOptions, limits? : Limits) -> Result[Bytes, CodecError]
 
 pub fn encode_tiff_g4(BitImage, limits? : Limits) -> Result[Bytes, CodecError]
+
+pub fn encode_tiff_pages(Array[BitImage], options? : TiffOptions, limits? : Limits) -> Result[Bytes, CodecError]
 
 pub fn pbm_to_bitimage(Bytes, limits? : Limits) -> Result[BitImage, CodecError]
 
@@ -71,6 +81,26 @@ pub(all) struct Limits {
   max_code_steps : Int64
 }
 pub fn Limits::default() -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct PdfCcittParams {
+  k : Int32
+  end_of_line : Bool
+  encoded_byte_align : Bool
+  columns : Int32
+  rows : Int32
+  end_of_block : Bool
+  black_is_1 : Bool
+  damaged_rows_before_error : Int32
+}
+pub fn PdfCcittParams::new(k? : Int32, end_of_line? : Bool, encoded_byte_align? : Bool, columns? : Int32, rows? : Int32, end_of_block? : Bool, black_is_1? : Bool, damaged_rows_before_error? : Int32) -> Self
+pub fn PdfCcittParams::to_fax_params(Self) -> FaxParams
+
+#derive(Eq, @debug.Debug)
+pub(all) struct PdfJbig2Params {
+  globals : Bytes
+}
+pub fn PdfJbig2Params::new(globals? : Bytes) -> Self
 
 pub(all) enum TiffCompression {
   Rle
