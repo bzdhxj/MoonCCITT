@@ -65,7 +65,10 @@ fn tiff_required(
 }
 
 ///|
-fn read_tiff(data : Bytes, limits : Limits) -> TiffPage raise CodecError {
+fn read_tiff_header(
+  data : Bytes,
+  limits : Limits,
+) -> (Bool, Int64) raise CodecError {
   if data.length() > limits.max_input_bytes {
     raise LimitExceeded("input bytes")
   }
@@ -84,8 +87,18 @@ fn read_tiff(data : Bytes, limits : Limits) -> TiffPage raise CodecError {
   if magic != 42L {
     raise CorruptContainer("invalid TIFF magic")
   }
+  (big_endian, tiff_number(data, 4, 4, big_endian))
+}
+
+///|
+fn read_tiff_ifd(
+  data : Bytes,
+  ifd : Int64,
+  big_endian : Bool,
+  limits : Limits,
+  reject_next_ifd : Bool,
+) -> (TiffPage, Int64) raise CodecError {
   let capacity = data.length().to_int64()
-  let ifd = tiff_number(data, 4, 4, big_endian)
   if ifd < 8L || ifd + 2L > capacity {
     raise CorruptContainer("TIFF IFD offset is outside input")
   }
@@ -94,7 +107,8 @@ fn read_tiff(data : Bytes, limits : Limits) -> TiffPage raise CodecError {
   if ifd_end > capacity {
     raise CorruptContainer("truncated TIFF IFD")
   }
-  if tiff_number(data, (ifd_end - 4L).to_int(), 4, big_endian) != 0L {
+  let next_ifd = tiff_number(data, (ifd_end - 4L).to_int(), 4, big_endian)
+  if reject_next_ifd && next_ifd != 0L {
     raise Unsupported("multiple TIFF pages")
   }
   let fields : Map[Int32, Int64] = Map([])
@@ -207,7 +221,7 @@ fn read_tiff(data : Bytes, limits : Limits) -> TiffPage raise CodecError {
   )
   let strip = data[offset.to_int():strip_end.to_int()].to_owned()
   let image = decode_bare(strip, params, limits, true)
-  {
+  let page : TiffPage = {
     image,
     compression: compression.to_int(),
     two_dimensional: !(encoding is G3_1D),
@@ -215,6 +229,49 @@ fn read_tiff(data : Bytes, limits : Limits) -> TiffPage raise CodecError {
     black_is_1: params.black_is_1,
     strip_bytes: length.to_int(),
   }
+  (page, next_ifd)
+}
+
+///|
+fn read_tiff(data : Bytes, limits : Limits) -> TiffPage raise CodecError {
+  let (big_endian, ifd) = read_tiff_header(data, limits)
+  let (page, _) = read_tiff_ifd(data, ifd, big_endian, limits, true)
+  page
+}
+
+///|
+fn read_tiff_pages(
+  data : Bytes,
+  limits : Limits,
+) -> Array[TiffPage] raise CodecError {
+  let (big_endian, first_ifd) = read_tiff_header(data, limits)
+  let pages : Array[TiffPage] = []
+  let visited : Map[Int64, Bool] = Map([])
+  let mut ifd = first_ifd
+  let mut total_pixels = 0L
+  let mut total_bytes = 0L
+  while ifd != 0L {
+    if visited.contains(ifd) {
+      raise CorruptContainer("cyclic TIFF IFD chain")
+    }
+    visited[ifd] = true
+    let (page, next_ifd) = read_tiff_ifd(data, ifd, big_endian, limits, false)
+    let page_pixels = page.image.width.to_int64() * page.image.height.to_int64()
+    total_pixels += page_pixels
+    total_bytes += page.image.data.length().to_int64()
+    if total_pixels > limits.max_pixels {
+      raise LimitExceeded("multi-page TIFF pixels")
+    }
+    if total_bytes > limits.max_output_bytes.to_int64() {
+      raise LimitExceeded("multi-page TIFF bitmap bytes")
+    }
+    pages.push(page)
+    ifd = next_ifd
+  }
+  if pages.is_empty() {
+    raise CorruptContainer("TIFF has no pages")
+  }
+  pages
 }
 
 ///|
@@ -224,6 +281,17 @@ pub fn decode_tiff_bilevel(
   limits~ : Limits = Limits::default(),
 ) -> Result[TiffPage, CodecError] {
   Ok(read_tiff(data, limits)) catch {
+    error => Err(error)
+  }
+}
+
+///|
+/// Decode a classic single-page or multi-page TIFF with one bilevel CCITT strip per page.
+pub fn decode_tiff_pages(
+  data : Bytes,
+  limits~ : Limits = Limits::default(),
+) -> Result[Array[TiffPage], CodecError] {
+  Ok(read_tiff_pages(data, limits)) catch {
     error => Err(error)
   }
 }
@@ -307,4 +375,97 @@ pub fn encode_tiff_g4(
   limits~ : Limits = Limits::default(),
 ) -> Result[Bytes, CodecError] {
   encode_tiff_bilevel(image, limits~)
+}
+
+///|
+fn write_tiff_pages(
+  images : Array[BitImage],
+  options : TiffOptions,
+  limits : Limits,
+) -> Bytes raise CodecError {
+  if images.is_empty() {
+    raise InvalidParam("at least one image is required")
+  }
+  let (compression, encoding, group3_flag) = match options.compression {
+    Rle => (2, G3_1D, 0)
+    Group3 => (3, G3_1D, 0)
+    Group3_2D(k) => (3, G3_2D(k), 1)
+    Group4 => (4, G4, 0)
+  }
+  let fill_eol = compression == 3 && options.g3_fill_bits
+  let strips : Array[Bytes] = []
+  let tag_count = if compression == 3 { 11 } else { 10 }
+  let ifd_size = 2 + tag_count * 12 + 4
+  let mut total_size = 8L
+  for image in images {
+    let params = FaxParams::new(
+      image.width,
+      image.height,
+      encoding~,
+      black_is_1=options.black_is_1,
+      lsb_first=options.lsb_first,
+      encoded_byte_align=compression == 2 || fill_eol,
+      end_of_line=compression == 3,
+      end_of_block=compression == 4,
+    )
+    let strip = encode_bare(image, params, limits, true)
+    total_size += ifd_size.to_int64() + strip.length().to_int64()
+    if total_size > limits.max_output_bytes.to_int64() {
+      raise LimitExceeded("multi-page TIFF output bytes")
+    }
+    strips.push(strip)
+  }
+  let out = Buffer(size_hint=total_size.to_int())
+  out.write_bytes(b"II\x2a\x00"[:])
+  out.write_int_le(8)
+  let mut cursor = 8
+  for index in 0..<images.length() {
+    let image = images[index]
+    let strip = strips[index]
+    let strip_offset = cursor + ifd_size
+    let next_ifd = if index + 1 < images.length() {
+      strip_offset + strip.length()
+    } else {
+      0
+    }
+    let tags : Array[(Int32, Int32, Int32)] = [
+      (256, 4, image.width),
+      (257, 4, image.height),
+      (258, 3, 1),
+      (259, 3, compression),
+      (262, 3, if options.black_is_1 { 0 } else { 1 }),
+      (266, 3, if options.lsb_first { 2 } else { 1 }),
+      (273, 4, strip_offset),
+      (277, 3, 1),
+      (278, 4, image.height),
+      (279, 4, strip.length()),
+    ]
+    if compression == 3 {
+      tags.push((292, 4, group3_flag | (if fill_eol { 4 } else { 0 })))
+    }
+    out.write_uint16_le(tags.length().to_uint16())
+    for entry in tags {
+      let (tag, field_type, value) = entry
+      out.write_uint16_le(tag.to_uint16())
+      out.write_uint16_le(field_type.to_uint16())
+      out.write_int_le(1)
+      out.write_int_le(value)
+    }
+    out.write_int_le(next_ifd)
+    out.write_bytes(strip[:])
+    cursor = strip_offset + strip.length()
+  }
+  out.to_bytes()
+}
+
+///|
+/// Encode one or more bilevel images into a classic multi-page TIFF.
+pub fn encode_tiff_pages(
+  images : Array[BitImage],
+  options~ : TiffOptions = TiffOptions::new(),
+  limits~ : Limits = Limits::default(),
+) -> Result[Bytes, CodecError] {
+  Ok(write_tiff_pages(images, options, limits)) catch {
+    error => Err(error)
+  }
 }
