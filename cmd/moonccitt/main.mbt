@@ -1,8 +1,11 @@
 ///|
 let usage : String =
-  #|moonccitt decode --input FILE --output PAGE.pbm [--report FILE.json]
+  #|moonccitt decode --input FILE --output PAGE.pbm [--page N] [--report FILE.json]
   #|moonccitt encode --input PAGE.pbm --output FILE [--format g4] [--tiff]
-  #|moonccitt inspect --input FILE [--json]
+  #|moonccitt inspect --input FILE [--page N] [--globals FILE] [--json]
+  #|moonccitt jbig2-decode --input FILE --output PAGE.pbm [--globals FILE] [--report FILE.json]
+  #|moonccitt verify --input FILE [--format g4] [--tiff] [--json] [--report FILE.json]
+  #|moonccitt bench --input FILE_OR_DIR [--format g4] [--tiff] [--json] [--report FILE.json]
   #|
   #|Formats: rle, g3, g3-2d, g4. Use --columns WIDTH for raw input.
   #|Raw options: --rows N, --k N, --lsb-first, --black-is-0, --align,
@@ -39,6 +42,8 @@ fn parse_args(args : ArrayView[String]) -> Map[String, String] raise UsageError 
           "--input"
           | "--output"
           | "--report"
+          | "--globals"
+          | "--page"
           | "--format"
           | "--columns"
           | "--rows"
@@ -135,11 +140,23 @@ fn[A] codec_result(
 }
 
 ///|
-fn decode_input(
+fn tiff_options_from(
+  options : Map[String, String],
+) -> @fax.TiffOptions raise UsageError {
+  @fax.TiffOptions::new(
+    compression=compression(options),
+    lsb_first=options.contains("--lsb-first"),
+    black_is_1=!options.contains("--black-is-0"),
+    g3_fill_bits=options.contains("--align"),
+  )
+}
+
+///|
+async fn decode_input(
   bytes : Bytes,
   options : Map[String, String],
   info : Map[String, Json],
-) -> @fax.BitImage raise {
+) -> @fax.BitImage {
   if options.contains("--columns") {
     let width = number(options, "--columns", 0)
     let rows = number(options, "--rows", 0)
@@ -152,9 +169,27 @@ fn decode_input(
     info["format"] = Json::string("pbm")
     return codec_result(@fax.pbm_to_bitimage(bytes))
   }
+  if bytes.has_prefix(b"\x97\x4a\x42\x32\x0d\x0a\x1a\x0a"[:]) ||
+    options.contains("--globals") {
+    let globals = match options.get("--globals") {
+      Some(path) => read_input(path)
+      None => b""
+    }
+    info["format"] = Json::string("jbig2")
+    return codec_result(@fax.decode_jbig2(bytes, globals~))
+  }
   if bytes.has_prefix(b"II"[:]) || bytes.has_prefix(b"MM"[:]) {
-    let page = codec_result(@fax.decode_tiff_bilevel(bytes))
+    let pages = codec_result(@fax.decode_tiff_pages(bytes))
+    let page_index = number(options, "--page", 0)
+    if page_index < 0 || page_index >= pages.length() {
+      raise UsageError(
+        "page index \{page_index} out of range (total pages: \{pages.length()})",
+      )
+    }
+    let page = pages[page_index]
     info["format"] = Json::string("tiff")
+    info["pages"] = Json::number(pages.length().to_double())
+    info["page"] = Json::number(page_index.to_double())
     info["compression"] = Json::number(page.compression.to_double())
     info["two_dimensional"] = Json::boolean(page.two_dimensional)
     info["lsb_first"] = Json::boolean(page.lsb_first)
@@ -202,9 +237,216 @@ async fn write_output(path : String, data : Bytes, force : Bool) -> Unit {
 }
 
 ///|
+async fn emit_report(
+  info : Map[String, Json],
+  options : Map[String, String],
+  summary : String?,
+) -> Unit {
+  let force = options.contains("--force")
+  let json = Json::object(info).stringify() + "\n"
+  if options.get("--report") is Some(path) {
+    write_output(path, @utf8.encode(json), force)
+  }
+  if options.contains("--json") {
+    @stdio.stdout.text.write(json)
+  } else if summary is Some(line) {
+    println(line)
+  }
+}
+
+///|
+async fn run_jbig2_decode(options : Map[String, String]) -> Unit {
+  let input = required(options, "--input")
+  let output = required(options, "--output")
+  if options.get("--report") == Some(output) {
+    raise UsageError("output and report must have different paths")
+  }
+  let bytes = read_input(input)
+  let globals = match options.get("--globals") {
+    Some(path) => read_input(path)
+    None => b""
+  }
+  let image = codec_result(@fax.decode_jbig2(bytes, globals~))
+  let pbm = codec_result(@fax.bitimage_to_pbm(image))
+  write_output(output, pbm, options.contains("--force"))
+  let info : Map[String, Json] = {
+    "status": Json::string("ok"),
+    "command": Json::string("jbig2-decode"),
+    "format": Json::string("jbig2"),
+    "input_bytes": Json::number(bytes.length().to_double()),
+    "globals_bytes": Json::number(globals.length().to_double()),
+    "width": Json::number(image.width.to_double()),
+    "height": Json::number(image.height.to_double()),
+    "output_format": Json::string("pbm"),
+    "output_bytes": Json::number(pbm.length().to_double()),
+  }
+  emit_report(info, options, None)
+}
+
+///|
+async fn run_verify(options : Map[String, String]) -> Unit {
+  let input = required(options, "--input")
+  let bytes = read_input(input)
+  let info : Map[String, Json] = {
+    "status": Json::string("ok"),
+    "command": Json::string("verify"),
+    "input_bytes": Json::number(bytes.length().to_double()),
+  }
+  let image = decode_input(bytes, options, info)
+  let use_tiff = options.contains("--tiff")
+  let (encoded, decoded) = if use_tiff {
+    let tiff_opts = tiff_options_from(options)
+    let enc = codec_result(@fax.encode_tiff_bilevel(image, options=tiff_opts))
+    let page = codec_result(@fax.decode_tiff_bilevel(enc))
+    (enc, page.image)
+  } else {
+    let params = fax_params(options, image.width, image.height)
+    let enc = codec_result(@fax.encode_ccitt(image, params))
+    let dec = codec_result(@fax.decode_ccitt(enc, params))
+    (enc, dec)
+  }
+  if decoded != image {
+    raise UsageError("round-trip pixel verification mismatch")
+  }
+  info["width"] = Json::number(image.width.to_double())
+  info["height"] = Json::number(image.height.to_double())
+  info["target_format"] = Json::string(options.get("--format").unwrap_or("g4"))
+  info["tiff"] = Json::boolean(use_tiff)
+  info["encoded_bytes"] = Json::number(encoded.length().to_double())
+  info["verified"] = Json::boolean(true)
+  emit_report(
+    info,
+    options,
+    Some(
+      "verified \{image.width} × \{image.height} (\{encoded.length()} bytes)",
+    ),
+  )
+}
+
+///|
+async fn collect_bench_files(input : String) -> Array[String] {
+  let kind = @fs.kind(input)
+  if kind == @fs.FileKind::Directory {
+    let names = @fs.readdir(input, sort=true)
+    let files : Array[String] = []
+    for name in names {
+      if name.has_suffix(".pbm") ||
+        name.has_suffix(".tif") ||
+        name.has_suffix(".tiff") {
+        let sep = if input.has_suffix("/") || input.has_suffix("\\") {
+          ""
+        } else {
+          "/"
+        }
+        files.push("\{input}\{sep}\{name}")
+      }
+    }
+    if files.is_empty() {
+      raise UsageError("no .pbm or .tif/.tiff files found in \{input}")
+    }
+    files
+  } else {
+    [input]
+  }
+}
+
+///|
+async fn run_bench(options : Map[String, String]) -> Unit {
+  let input = required(options, "--input")
+  let files = collect_bench_files(input)
+  let use_tiff = options.contains("--tiff")
+  let format = options.get("--format").unwrap_or("g4")
+  let mut total_pixels = 0L
+  let mut total_raw_bytes = 0L
+  let mut total_encoded_bytes = 0L
+  let mut encode_ms = 0L
+  let mut decode_ms = 0L
+  for path in files {
+    let bytes = read_input(path)
+    let tmp_info : Map[String, Json] = {}
+    let image = decode_input(bytes, options, tmp_info)
+    total_pixels += image.width.to_int64() * image.height.to_int64()
+    total_raw_bytes += image.data.length().to_int64()
+    let t0 = @async.now()
+    let encoded = if use_tiff {
+      codec_result(
+        @fax.encode_tiff_bilevel(image, options=tiff_options_from(options)),
+      )
+    } else {
+      codec_result(
+        @fax.encode_ccitt(image, fax_params(options, image.width, image.height)),
+      )
+    }
+    let t1 = @async.now()
+    let decoded = if use_tiff {
+      codec_result(@fax.decode_tiff_bilevel(encoded)).image
+    } else {
+      codec_result(
+        @fax.decode_ccitt(
+          encoded,
+          fax_params(options, image.width, image.height),
+        ),
+      )
+    }
+    let t2 = @async.now()
+    if decoded != image {
+      raise UsageError("bench verification mismatch on \{path}")
+    }
+    total_encoded_bytes += encoded.length().to_int64()
+    encode_ms += t1 - t0
+    decode_ms += t2 - t1
+  }
+  let enc_secs = if encode_ms > 0L {
+    encode_ms.to_double() / 1000.0
+  } else {
+    0.001
+  }
+  let dec_secs = if decode_ms > 0L {
+    decode_ms.to_double() / 1000.0
+  } else {
+    0.001
+  }
+  let mpix = total_pixels.to_double() / 1000000.0
+  let info : Map[String, Json] = {
+    "status": Json::string("ok"),
+    "command": Json::string("bench"),
+    "format": Json::string(format),
+    "tiff": Json::boolean(use_tiff),
+    "files": Json::number(files.length().to_double()),
+    "total_pixels": Json::number(total_pixels.to_double()),
+    "total_raw_bytes": Json::number(total_raw_bytes.to_double()),
+    "total_encoded_bytes": Json::number(total_encoded_bytes.to_double()),
+    "encode_ms": Json::number(encode_ms.to_double()),
+    "decode_ms": Json::number(decode_ms.to_double()),
+    "encode_mpix_per_s": Json::number(mpix / enc_secs),
+    "decode_mpix_per_s": Json::number(mpix / dec_secs),
+  }
+  emit_report(
+    info,
+    options,
+    Some(
+      "bench \{format}: \{files.length()} files, \{total_pixels} px, \{total_encoded_bytes} bytes (enc \{encode_ms} ms, dec \{decode_ms} ms)",
+    ),
+  )
+}
+
+///|
 async fn run_cli(verb : String, options : Map[String, String]) -> Unit {
-  if verb != "encode" && verb != "decode" && verb != "inspect" {
-    raise UsageError("unknown command \{verb}")
+  match verb {
+    "jbig2-decode" => {
+      run_jbig2_decode(options)
+      return
+    }
+    "verify" => {
+      run_verify(options)
+      return
+    }
+    "bench" => {
+      run_bench(options)
+      return
+    }
+    "encode" | "decode" | "inspect" => ()
+    _ => raise UsageError("unknown command \{verb}")
   }
   let input = required(options, "--input")
   let output = if verb == "inspect" {
@@ -232,13 +474,9 @@ async fn run_cli(verb : String, options : Map[String, String]) -> Unit {
       codec_result(@fax.bitimage_to_pbm(image))
     } else if options.contains("--tiff") {
       info["output_format"] = Json::string("tiff")
-      let format = @fax.TiffOptions::new(
-        compression=compression(options),
-        lsb_first=options.contains("--lsb-first"),
-        black_is_1=!options.contains("--black-is-0"),
-        g3_fill_bits=options.contains("--align"),
+      codec_result(
+        @fax.encode_tiff_bilevel(image, options=tiff_options_from(options)),
       )
-      codec_result(@fax.encode_tiff_bilevel(image, options=format))
     } else {
       info["output_format"] = Json::string("raw")
       codec_result(
@@ -248,15 +486,12 @@ async fn run_cli(verb : String, options : Map[String, String]) -> Unit {
     write_output(path, data, force)
     info["output_bytes"] = Json::number(data.length().to_double())
   }
-  let json = Json::object(info).stringify() + "\n"
-  if report_file is Some(path) {
-    write_output(path, @utf8.encode(json), force)
+  let summary = if verb == "inspect" && info["format"] is String(format) {
+    Some("\{format} \{image.width} × \{image.height}")
+  } else {
+    None
   }
-  if options.contains("--json") {
-    @stdio.stdout.text.write(json)
-  } else if verb == "inspect" && info["format"] is String(format) {
-    println("\{format} \{image.width} × \{image.height}")
-  }
+  emit_report(info, options, summary)
 }
 
 ///|

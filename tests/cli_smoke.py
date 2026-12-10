@@ -42,8 +42,22 @@ def main(cli):
         assert output.read_bytes() == source.read_bytes()
         _, error = run(cli, "inspect", "--input", raw, "--columns", 2147483647, "--json", expect=1)
         assert json.loads(error)["category"] == "LimitExceeded"
+        ver_out, _ = run(cli, "verify", "--input", source, "--format", "g4", "--tiff", "--json")
+        assert json.loads(ver_out)["verified"] is True
+        bench_out, _ = run(cli, "bench", "--input", root, "--format", "g4", "--json")
+        assert json.loads(bench_out)["files"] >= 1
+        repo_root = Path(__file__).resolve().parents[1]
+        jb2_page = repo_root / "tests" / "corpus" / "jbig2" / "21_pdf_embed_text_basic.jb2"
+        jb2_glob = repo_root / "tests" / "corpus" / "jbig2" / "21_pdf_embed_text_basic.globals"
+        jb2_out = root / "jb2.pbm"
+        jb2_json, _ = run(
+            cli, "jbig2-decode", "--input", jb2_page, "--globals", jb2_glob,
+            "--output", jb2_out, "--json",
+        )
+        assert json.loads(jb2_json)["width"] == 40
+        assert jb2_out.read_bytes().startswith(b"P4\n40 20\n")
         assert not list(root.glob("*.moonccitt-*"))
-    print("CLI encode, decode, inspect, JSON reports and overwrite checks passed")
+    print("CLI encode, decode, inspect, verify, bench, jbig2-decode, JSON reports and overwrite checks passed")
 
 
 if __name__ == "__main__":
