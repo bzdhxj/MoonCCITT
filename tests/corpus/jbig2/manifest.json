@@ -1,0 +1,152 @@
+[
+  {
+    "name": "01_generic_t0",
+    "description": "Generic Region template 0",
+    "file": "01_generic_t0.jb2",
+    "sha256": "1962c62385f710d5ccb68b49d7e18f8f485e6524baa7fd13b6fe51944d23e1ad"
+  },
+  {
+    "name": "02_generic_t1",
+    "description": "Generic Region template 1",
+    "file": "02_generic_t1.jb2",
+    "sha256": "f263198f6366861db263a3eecc26ca11b899108d991b173af46e3a72891ca7d2"
+  },
+  {
+    "name": "03_generic_t2",
+    "description": "Generic Region template 2",
+    "file": "03_generic_t2.jb2",
+    "sha256": "c1ccae03a3fc6976b22989eaf92cf5fd37f1cd39e60d57866db3a39eda6fc19b"
+  },
+  {
+    "name": "04_generic_t3",
+    "description": "Generic Region template 3",
+    "file": "04_generic_t3.jb2",
+    "sha256": "d883ea91ff077d19db3462fd4fa60da4546f4ff18f6cbad4af685ee87b2cb3c7"
+  },
+  {
+    "name": "05_generic_t0_tpgdon",
+    "description": "Generic Region template 0 with TPGDON",
+    "file": "05_generic_t0_tpgdon.jb2",
+    "sha256": "740f65def7f080e98a8bf7a364ec45ac85d9347bd95c250551bf24bca23e93ff"
+  },
+  {
+    "name": "06_generic_t1_tpgdon",
+    "description": "Generic Region template 1 with TPGDON",
+    "file": "06_generic_t1_tpgdon.jb2",
+    "sha256": "397696b8637ebef616edfac4e813b5e8fcc20e113a2a935acb32f21c312d1149"
+  },
+  {
+    "name": "07_generic_t2_tpgdon",
+    "description": "Generic Region template 2 with TPGDON",
+    "file": "07_generic_t2_tpgdon.jb2",
+    "sha256": "ad8b4852e98c1acc5645435eb1a532732c061d8719a54264ce464993e5e43c76"
+  },
+  {
+    "name": "08_generic_t3_tpgdon",
+    "description": "Generic Region template 3 with TPGDON",
+    "file": "08_generic_t3_tpgdon.jb2",
+    "sha256": "343e6ee58aadcf20cb0a33bf993124686d883135691eade7aa9880ad48e7d946"
+  },
+  {
+    "name": "09_generic_t0_custom_at",
+    "description": "Generic Region template 0 custom AT pixels",
+    "file": "09_generic_t0_custom_at.jb2",
+    "sha256": "db0e9f9db1e13e8aa8dc9f66457b6e9810c6727b92079d9e20b3f417d79b3bfb"
+  },
+  {
+    "name": "10_generic_t1_custom_at",
+    "description": "Generic Region template 1 custom AT pixel",
+    "file": "10_generic_t1_custom_at.jb2",
+    "sha256": "0b4e09ee342c457bcce80760b15cc25d220e44fb7367945495eba1df273b1a2d"
+  },
+  {
+    "name": "11_generic_mmr_narrow",
+    "description": "Generic Region MMR narrow non-byte-aligned",
+    "file": "11_generic_mmr_narrow.jb2",
+    "sha256": "0fced45b62758b694734f6c1990693d1f88f897c3acac1429ec4574dbb5c48c9"
+  },
+  {
+    "name": "12_generic_mmr_stripes",
+    "description": "Generic Region MMR 64x32 stripes",
+    "file": "12_generic_mmr_stripes.jb2",
+    "sha256": "386184dde00e9176eb48b4a0fa9a6c8bbf55bcfe84aa783678d6d60d46c9ffbb"
+  },
+  {
+    "name": "13_striped_unknown_height_mmr",
+    "description": "Striped unknown-height page with EndOfStripe and MMR",
+    "file": "13_striped_unknown_height_mmr.jb2",
+    "sha256": "027bfc5cd5fa06660ac98e99e28989712fb3e11359aeb25ca56f8f445f9ce27c"
+  },
+  {
+    "name": "14_random_access_comb_ops",
+    "description": "Random-access JBIG2 with OR/AND/XOR/XNOR/REPLACE",
+    "file": "14_random_access_comb_ops.jb2",
+    "sha256": "bba1112821f9e769667bd63a543f80646b86fa785ba21148d641264154fa7e36"
+  },
+  {
+    "name": "15_default_black_canvas",
+    "description": "Page default pixel=1 with XOR/AND/REPLACE generic regions",
+    "file": "15_default_black_canvas.jb2",
+    "sha256": "04d9a9ed3a25d54869ca8f33d612b8de9dfac8570a61801fe92ea4b847dd9def"
+  },
+  {
+    "name": "16_text_topleft",
+    "description": "Symbol Dictionary + Text Region TOPLEFT",
+    "file": "16_text_topleft.jb2",
+    "sha256": "37d2601b8805e959fc83f9531f5f3ea973600172d3b7da4cf99818c1ac2aac0e"
+  },
+  {
+    "name": "17_text_bottomleft_multistrip",
+    "description": "Text Region BOTTOMLEFT multi-strip and positive DS offset",
+    "file": "17_text_bottomleft_multistrip.jb2",
+    "sha256": "db731974998e7e804471f3326fdcd2f4560dba3cce5151304a74da41f9bf6336"
+  },
+  {
+    "name": "18_text_corners_transposed",
+    "description": "Text Region BOTTOMRIGHT and transposed TOPRIGHT",
+    "file": "18_text_corners_transposed.jb2",
+    "sha256": "acfab79a7c60a25ba0b9abe098f02e221f86e40db550e40ff70627830045ede6"
+  },
+  {
+    "name": "19_chained_symdict_iaex",
+    "description": "Chained Symbol Dictionaries with IAEX subset filtering",
+    "file": "19_chained_symdict_iaex.jb2",
+    "sha256": "4f1a3b80a2b3e85817ec44c3b7455ecf5361c8627e88460fd5ccc802dfe74d90"
+  },
+  {
+    "name": "20_mixed_text_generic_mmr",
+    "description": "Combined Text Region, Generic MQ and Generic MMR on one page",
+    "file": "20_mixed_text_generic_mmr.jb2",
+    "sha256": "6f3e359ac63134b444855c39df880ed8e39a630ba6d84b2c64de828de89cb5ec"
+  },
+  {
+    "name": "21_pdf_embed_text_basic",
+    "description": "PDF JBIG2Globals + embedded Text Region",
+    "file": "21_pdf_embed_text_basic.jb2",
+    "sha256": "185f2573fba48cccf7e939e2ef62cf5ae4c5e3d4c95dd3cb2749fad3255b5244",
+    "globals": "21_pdf_embed_text_basic.globals",
+    "globals_sha256": "d05be8ad458912576352132386ae84873694c8c330d3da116aeb93fea8812f02"
+  },
+  {
+    "name": "22_pdf_embed_chained_globals",
+    "description": "PDF chained JBIG2Globals dictionaries",
+    "file": "22_pdf_embed_chained_globals.jb2",
+    "sha256": "a5fa57a8ea74776fa46017364c2638c3e23fe47d6b08ff52d5ad370819f13409",
+    "globals": "22_pdf_embed_chained_globals.globals",
+    "globals_sha256": "6ae131f8e7a48f445582ab00c9f6ebf823ccb60e3abeb9430a5edf1ff04afe9c"
+  },
+  {
+    "name": "23_pdf_embed_generic_only",
+    "description": "PDF embedded Generic Region without globals",
+    "file": "23_pdf_embed_generic_only.jb2",
+    "sha256": "252634a70b4e422c18ddb73c4c4c4af0b6c5eb4628498b1fdcd6d638cb40b6a3"
+  },
+  {
+    "name": "24_pdf_embed_mixed_xor_mmr",
+    "description": "PDF JBIG2Globals + XOR Text Region + MMR Generic Region",
+    "file": "24_pdf_embed_mixed_xor_mmr.jb2",
+    "sha256": "7c3213afe1991493cee6d27ce337193e20321e0e9d4e9b70e735a77b9dbc58b0",
+    "globals": "24_pdf_embed_mixed_xor_mmr.globals",
+    "globals_sha256": "d05be8ad458912576352132386ae84873694c8c330d3da116aeb93fea8812f02"
+  }
+]
