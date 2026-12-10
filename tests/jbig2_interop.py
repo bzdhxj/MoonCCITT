@@ -34,9 +34,16 @@ def parse_pbm(data: bytes) -> tuple[int, int, bytes]:
     idx += 1  # single whitespace after height
     w, h = tokens
     stride = (w + 7) // 8
-    raster = data[idx : idx + stride * h]
-    assert len(raster) == stride * h, f"truncated PBM raster: {len(raster)} != {stride * h}"
-    return w, h, raster
+    raw_raster = data[idx : idx + stride * h]
+    assert len(raw_raster) == stride * h, f"truncated PBM raster: {len(raw_raster)} != {stride * h}"
+    rem = w % 8
+    if rem != 0:
+        mask = (0xFF << (8 - rem)) & 0xFF
+        norm = bytearray(raw_raster)
+        for y in range(h):
+            norm[y * stride + stride - 1] &= mask
+        return w, h, bytes(norm)
+    return w, h, raw_raster
 
 
 def standalone_to_embedded(data: bytes) -> bytes:
@@ -137,6 +144,8 @@ def decode_with_jbig2dec_cli(jbig2dec_bin: str, page_path: Path, globals_path: P
         cmd = [jbig2dec_bin, "-t", "pbm", "-o", str(out_pbm)]
         if globals_path is not None:
             cmd.append(str(globals_path))
+        elif not page_path.read_bytes().startswith(MAGIC):
+            cmd.append("-e")
         cmd.append(str(page_path))
         subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         return parse_pbm(out_pbm.read_bytes())
