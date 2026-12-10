@@ -1,15 +1,15 @@
 # MoonCCITT
 
-MoonCCITT encodes and decodes one-bit document images with CCITT Group 3 and Group 4. The library is pure MoonBit and works on native and JavaScript without third-party runtime dependencies. It reads and writes bare CCITT streams, raw P4 PBM and classic single-strip bilevel TIFF.
+MoonCCITT encodes and decodes one-bit document images with CCITT Group 3 and Group 4, and decodes JBIG2 (ISO/IEC 14492). The library is pure MoonBit and works on `native`, `js`, and `wasm-gc` without third-party runtime dependencies. It reads and writes bare CCITT streams, raw P4 PBM, classic single-page or multi-page bilevel TIFF, PDF `/CCITTFaxDecode` & `/JBIG2Decode` filter parameters, and standalone or embedded JBIG2 streams.
 
 ## Add the library
 
-The module is `bzdhxj/MoonCCITT`. For a registry release, use `moon add bzdhxj/MoonCCITT` or pin the version in your `moon.mod`. This guide describes `0.1.0`.
+The module is `bzdhxj/MoonCCITT`. For a registry release, use `moon add bzdhxj/MoonCCITT` or pin the version in your `moon.mod`. This guide describes `0.2.0`.
 
 ```moonbit nocheck
 ///|
 import {
-  "bzdhxj/MoonCCITT@0.1.0",
+  "bzdhxj/MoonCCITT@0.2.0",
 }
 ```
 

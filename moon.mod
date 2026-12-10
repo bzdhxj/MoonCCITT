@@ -11,7 +11,7 @@
 
 name = "bzdhxj/MoonCCITT"
 
-version = "0.1.0"
+version = "0.2.0"
 
 readme = "README.mbt.md"
 
@@ -19,8 +19,8 @@ repository = "https://github.com/bzdhxj/MoonCCITT"
 
 license = "Apache-2.0"
 
-keywords = [ "ccitt", "fax", "tiff", "pbm" ]
+keywords = [ "ccitt", "jbig2", "fax", "tiff", "pbm" ]
 
 preferred_target = "native"
 
-description = "Pure MoonBit CCITT Group 3 and Group 4 bilevel image codec"
+description = "Pure MoonBit CCITT Group 3/4 and JBIG2 bilevel document image codec"

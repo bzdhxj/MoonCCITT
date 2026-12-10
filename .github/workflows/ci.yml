@@ -14,7 +14,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        target: [native, js]
+        target: [native, js, wasm-gc]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v6
@@ -37,14 +37,14 @@ jobs:
           moon build --target native --release cmd/moonccitt
           python tests/cli_smoke.py "$MOONCCITT_BIN"
 
-  libtiff:
+  interop:
     runs-on: ubuntu-latest
     container: debian:trixie-slim
     steps:
       - run: |
           apt-get update
           apt-get install -y --no-install-recommends \
-            ca-certificates curl git gcc libc6-dev libtiff-tools nodejs python3
+            ca-certificates curl git gcc libc6-dev libtiff-tools jbig2dec nodejs python3
       - uses: actions/checkout@v6
       - uses: hustcer/setup-moonbit@v1.26
         with:
@@ -54,8 +54,12 @@ jobs:
       - run: |
           python3 tests/libtiff_interop.py "$MOONCCITT_BIN" --jobs 2
           cmp tests/corpus/libtiff-4.7.0.csv _build/libtiff-interop.csv
+      - run: |
+          python3 tests/jbig2_interop.py "$MOONCCITT_BIN" --report _build/jbig2-interop.csv
       - run: python3 tests/run_examples.py --cli "$MOONCCITT_BIN"
       - uses: actions/upload-artifact@v4
         with:
-          name: libtiff-interop
-          path: _build/libtiff-interop.csv
+          name: interop-reports
+          path: |
+            _build/libtiff-interop.csv
+            _build/jbig2-interop.csv

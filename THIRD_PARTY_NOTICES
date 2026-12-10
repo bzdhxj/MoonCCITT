@@ -3,12 +3,18 @@ MoonCCITT's CCITT tables encode the bit patterns defined by ITU-T T.4
 https://www.itu.int/rec/T-REC-T.4-200307-I/en
 https://www.itu.int/rec/T-REC-T.6-198811-I/en
 
-The test corpus contains 16 bilevel renderings of US government publications
-in the public domain. The original PDFs are available at the following URLs.
-Page numbers count the physical PDF pages starting at one.
+MoonCCITT's JBIG2 decoder implements the MQ probability table (Table E.1),
+integer arithmetic coding (Annex A), Generic Region templates 0-3 (Section 6.2),
+Symbol Dictionary (Section 6.5) and Text Region (Section 6.4) defined by
+ITU-T T.88 / ISO/IEC 14492.
+https://www.itu.int/rec/T-REC-T.88-200002-I/en
+
+The CCITT test corpus contains 16 bilevel renderings of US government
+publications in the public domain. The original PDFs are available at the
+following URLs. Page numbers count the physical PDF pages starting at one.
 
 FIPS PUB 150, pages 5–14
-https://www.govinfo.gov/content/pkg/GOVPUB-C13-3ed1c7d584818a026c71027321bb03b2/pdf/GOVPUB-C13-3ed1c7d584818a026c71027321bb03b2.pdf
+https://www.govinfo.gov/content/pkg/GOVPUB-C13-3ed1c7d584818a026c71027321bb3b2/pdf/GOVPUB-C13-3ed1c7d584818a026c71027321bb3b2.pdf
 PDF SHA-256 13f4bb4f9caebfb39cf44c822c756acb8299e52f336c6d93ec02218e78b34b04
 
 NISTIR 6245, pages 84–89, samples of scanned Federal Register pages
@@ -18,6 +24,12 @@ PDF SHA-256 79180b3f14d4a72ba9709f4a5a82355b85050daa681e05218f135b731b06274d
 Each page was rendered with Poppler pdftoppm 26.11.0 and -mono -r 144.
 The fixed rendered PBM inputs and their SHA-256 hashes are in tests/corpus.
 
-The external differential test uses libtiff 4.7.0, distributed separately
-under the libtiff license. None of its source or binaries are included.
+The 24 JBIG2 test streams in tests/corpus/jbig2 are deterministically generated
+conformance streams under Apache-2.0 (see tests/generate_jbig2_corpus.py and
+tests/corpus/jbig2/manifest.json).
+
+External differential tests use libtiff 4.7.0 (libtiff license) and Artifex
+jbig2dec (GPL-3.0 / AGPL-3.0 via standalone CLI or PyMuPDF 1.28.2). None of
+their source code or binaries are included in this repository.
 https://gitlab.com/libtiff/libtiff/-/blob/v4.7.0/LICENSE.md
+https://jbig2dec.com/
