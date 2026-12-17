@@ -161,7 +161,7 @@ fn decode_jbig2_generic_region(
       black_is_1=true,
       end_of_block=false,
     )
-    let img = decode_bare(payload, params, limits, false)
+    let (img, _) = decode_bare(payload, params, limits, false)
     return (Jbig2Bitmap::from_bitimage(img), x.to_int(), y.to_int(), comb_op)
   }
   let at_count = if template == 0 { 4 } else { 1 }

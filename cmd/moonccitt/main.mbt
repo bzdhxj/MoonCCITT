@@ -179,16 +179,25 @@ async fn decode_input(
     return codec_result(@fax.decode_jbig2(bytes, globals~))
   }
   if bytes.has_prefix(b"II"[:]) || bytes.has_prefix(b"MM"[:]) {
-    let pages = codec_result(@fax.decode_tiff_pages(bytes))
     let page_index = number(options, "--page", 0)
-    if page_index < 0 || page_index >= pages.length() {
+    let mut selected = None
+    let mut index = 0
+    let count = codec_result(
+      @fax.visit_tiff_pages(bytes, fn(page) {
+        if index == page_index {
+          selected = Some(page)
+        }
+        index += 1
+        true
+      }),
+    )
+    guard selected is Some(page) else {
       raise UsageError(
-        "page index \{page_index} out of range (total pages: \{pages.length()})",
+        "page index \{page_index} out of range (total pages: \{count})",
       )
     }
-    let page = pages[page_index]
     info["format"] = Json::string("tiff")
-    info["pages"] = Json::number(pages.length().to_double())
+    info["pages"] = Json::number(count.to_double())
     info["page"] = Json::number(page_index.to_double())
     info["compression"] = Json::number(page.compression.to_double())
     info["two_dimensional"] = Json::boolean(page.two_dimensional)

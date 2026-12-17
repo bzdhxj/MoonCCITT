@@ -93,7 +93,7 @@ fn encode_bare(
   params : FaxParams,
   limits : Limits,
   tiff : Bool,
-) -> Bytes raise CodecError {
+) -> (Bytes, Int64) raise CodecError {
   ignore(validate_fax(params, limits))
   if image.width != params.columns ||
     (params.rows != 0 && image.height != params.rows) {
@@ -140,7 +140,7 @@ fn encode_bare(
       }
     }
   }
-  writer.finish()
+  (writer.finish(), writer.offset)
 }
 
 ///|
@@ -150,7 +150,7 @@ pub fn encode_ccitt(
   params : FaxParams,
   limits~ : Limits = Limits::default(),
 ) -> Result[Bytes, CodecError] {
-  Ok(encode_bare(image, params, limits, false)) catch {
+  Ok(encode_bare(image, params, limits, false).0) catch {
     error => Err(error)
   }
 }

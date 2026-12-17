@@ -143,7 +143,7 @@ fn decode_bare(
   params : FaxParams,
   limits : Limits,
   tiff : Bool,
-) -> BitImage raise CodecError {
+) -> (BitImage, Int64) raise CodecError {
   let stride = validate_fax(params, limits)
   let reader = BitReader::new(data, params.lsb_first, limits)
   let output = Buffer()
@@ -196,7 +196,10 @@ fn decode_bare(
   if reader.row == 0 {
     raise InvalidParam("fax stream has no scanlines")
   }
-  { width: params.columns, height: reader.row, data: output.to_bytes(), }
+  (
+    { width: params.columns, height: reader.row, data: output.to_bytes(), },
+    reader.offset,
+  )
 }
 
 ///|
@@ -206,7 +209,7 @@ pub fn decode_ccitt(
   params : FaxParams,
   limits~ : Limits = Limits::default(),
 ) -> Result[BitImage, CodecError] {
-  Ok(decode_bare(data, params, limits, false)) catch {
+  Ok(decode_bare(data, params, limits, false).0) catch {
     error => Err(error)
   }
 }

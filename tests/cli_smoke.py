@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+import struct
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -14,6 +15,24 @@ def run(cli, *args, expect=0):
     if result.returncode != expect:
         raise RuntimeError(f"{args}: expected exit {expect}, got {result.returncode}\n{result.stderr}")
     return result.stdout, result.stderr
+
+
+def big_endian_archive():
+    # Two MH strips: 8 white pixels (10011), then 8 black (00110101 000101).
+    archive = bytearray(b"MM" + struct.pack(">HI", 42, 8))
+    for index, strip in enumerate([b"\x98", b"\x35\x14"]):
+        offset = len(archive) + 2 + 7 * 12 + 4
+        tags = [(256, 8), (257, 1), (259, 2), (262, 0), (273, offset),
+                (278, 1), (279, len(strip))]
+        archive.extend(struct.pack(">H", len(tags)))
+        for tag, value in tags:
+            if tag in (259, 262):
+                archive.extend(struct.pack(">HHIHH", tag, 3, 1, value, 0))
+            else:
+                archive.extend(struct.pack(">HHII", tag, 4, 1, value))
+        archive.extend(struct.pack(">I", offset + 2 if index == 0 else 0))
+        archive.extend(strip.ljust(2, b"\0"))
+    return archive
 
 
 def main(cli):
@@ -30,6 +49,14 @@ def main(cli):
         run(cli, "decode", "--input", fax, "--output", output, "--report", report)
         assert json.loads(report.read_text(encoding="utf-8"))["width"] == 9
         assert output.read_bytes() == source.read_bytes()
+        archive = root / "archive.tif"
+        archive.write_bytes(big_endian_archive())
+        for number, pixel in enumerate([b"\x00", b"\xff"]):
+            data, _ = run(cli, "decode", "--input", archive, "--page", number,
+                          "--output", output, "--force", "--json")
+            assert json.loads(data)["pages"] == 2
+            assert output.read_bytes() == b"P4\n8 1\n" + pixel
+        run(cli, "inspect", "--input", archive, "--page", 2, expect=1)
         output.write_bytes(b"existing")
         _, error = run(cli, "decode", "--input", fax, "--output", output, "--json", expect=1)
         assert json.loads(error)["status"] == "error"

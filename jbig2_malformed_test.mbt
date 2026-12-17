@@ -152,8 +152,19 @@ test "reject unsupported JBIG2 Huffman text region" {
 
 ///|
 test "reject cyclic IFD chain in multi-page TIFF" {
-  let cyclic = b"II\x2a\x00\x08\x00\x00\x00\x00\x00\x08\x00\x00\x00"
-  assert_true(@MoonCCITT.decode_tiff_pages(cyclic) is Err(CorruptContainer(_)))
+  let image = @MoonCCITT.BitImage::new(8, 1, b"\x81").unwrap()
+  let valid = @MoonCCITT.encode_tiff_g4(image).unwrap()
+  let cyclic = Bytes::makei(valid.length(), i => {
+    if i == 130 {
+      b'\x08'
+    } else {
+      valid[i]
+    }
+  })
+  assert_true(
+    @MoonCCITT.decode_tiff_pages(cyclic)
+    is Err(CorruptContainer("cyclic TIFF IFD chain")),
+  )
 }
 
 ///|

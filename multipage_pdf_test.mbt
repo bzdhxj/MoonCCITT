@@ -1,4 +1,58 @@
 ///|
+test "TIFF visitor can stop before a damaged second IFD" {
+  let page = @MoonCCITT.BitImage::new(8, 1, b"\x00").unwrap()
+  let archive = @MoonCCITT.encode_tiff_pages(
+    [page, page],
+    options=@MoonCCITT.TiffOptions::new(compression=Rle),
+  ).unwrap()
+  // RLE has ten tags and an odd-length strip. The 4-byte link follows the last tag.
+  let second = archive[130].to_int() | (archive[131].to_int() << 8)
+  assert_eq(second % 2, 0)
+  let truncated = archive[:second].to_owned()
+  let seen = []
+  let result = @MoonCCITT.visit_tiff_pages(truncated, fn(p) {
+    seen.push(p.image)
+    false
+  })
+  assert_true(result is Ok(1))
+  assert_eq(seen, [page])
+  assert_true(
+    @MoonCCITT.decode_tiff_pages(truncated) is Err(CorruptContainer(_)),
+  )
+}
+
+///|
+test "TIFF iterator emits aligned directories and shares the bit budget" {
+  let page = @MoonCCITT.BitImage::new(8, 1, b"\x00").unwrap()
+  let pages = [page, page]
+  let encoded = @MoonCCITT.encode_tiff_iter(pages.iter()).unwrap()
+  assert_eq(encoded, @MoonCCITT.encode_tiff_pages(pages).unwrap())
+  let limits = { ..@MoonCCITT.Limits::default(), max_code_steps: 1L, }
+  assert_true(
+    @MoonCCITT.decode_tiff_pages(encoded, limits~) is Err(LimitExceeded(_)),
+  )
+  let limits = { ..limits, max_code_steps: 25L, }
+  assert_true(
+    @MoonCCITT.encode_tiff_pages(pages, limits~) is Err(LimitExceeded(_)),
+  )
+}
+
+///|
+test "multi-page TIFF encoding enforces aggregate input and pixel budgets" {
+  let page = @MoonCCITT.BitImage::new(8, 1, b"\x00").unwrap()
+  for
+    limits in [
+      { ..@MoonCCITT.Limits::default(), max_pixels: 15L, },
+      { ..@MoonCCITT.Limits::default(), max_input_bytes: 1, },
+    ] {
+    assert_true(
+      @MoonCCITT.encode_tiff_pages([page, page], limits~)
+      is Err(LimitExceeded(_)),
+    )
+  }
+}
+
+///|
 test "multi-page TIFF round-trips mixed dimensions with G4" {
   let p1 = @MoonCCITT.BitImage::new(16, 2, b"\xff\x00\x00\xff").unwrap()
   let p2 = @MoonCCITT.BitImage::new(13, 3, b"\xaa\x80\x55\x00\xff\xf8").unwrap()

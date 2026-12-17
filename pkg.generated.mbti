@@ -26,9 +26,13 @@ pub fn encode_tiff_bilevel(BitImage, options? : TiffOptions, limits? : Limits) -
 
 pub fn encode_tiff_g4(BitImage, limits? : Limits) -> Result[Bytes, CodecError]
 
+pub fn encode_tiff_iter(Iter[BitImage], options? : TiffOptions, limits? : Limits) -> Result[Bytes, CodecError]
+
 pub fn encode_tiff_pages(Array[BitImage], options? : TiffOptions, limits? : Limits) -> Result[Bytes, CodecError]
 
 pub fn pbm_to_bitimage(Bytes, limits? : Limits) -> Result[BitImage, CodecError]
+
+pub fn visit_tiff_pages(Bytes, (TiffPage) -> Bool, limits? : Limits) -> Result[Int32, CodecError]
 
 // Errors
 #derive(Eq, @debug.Debug)
