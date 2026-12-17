@@ -2,6 +2,7 @@
 /// Decode a JBIG2 Symbol Dictionary segment payload (type 0).
 fn decode_jbig2_symbol_dictionary(
   seg : Bytes,
+  budget : Jbig2Budget,
   imported_syms : Array[Jbig2Bitmap],
   limits : Limits,
 ) -> Array[Jbig2Bitmap] raise CodecError {
@@ -32,25 +33,25 @@ fn decode_jbig2_symbol_dictionary(
   for i in 0..<at_count {
     let ax = jbig2_i8(seg[cursor + i * 2])
     let ay = jbig2_i8(seg[cursor + i * 2 + 1])
-    at.push((ax, ay))
+    at.push(jbig2_template_pixel(ax, ay))
   }
   cursor += at_count * 2
   let num_ex_syms = jbig2_u32_be(seg, cursor)
   let num_new_syms = jbig2_u32_be(seg, cursor + 4)
   cursor += 8
-  let max_syms = 65536L
-  if num_new_syms > max_syms ||
+  if num_new_syms + imported_syms.length().to_int64() > 65536L ||
+    num_ex_syms > budget.exports ||
     num_ex_syms > imported_syms.length().to_int64() + num_new_syms {
     raise LimitExceeded("JBIG2 symbol dictionary symbol count")
   }
-  let mq = MqDecoder::new(seg, cursor, seg.length(), limits)
+  let mq = MqDecoder::new(seg, cursor, budget)
   let iadh = Jbig2IntDecoder::new()
   let iadw = Jbig2IntDecoder::new()
   let iaex = Jbig2IntDecoder::new()
   let gb_contexts = FixedArray::make(jbig2_gb_context_size(sdtemplate), 0)
   let new_syms : Array[Jbig2Bitmap] = []
   let mut hc_height = 0
-  let mut total_sym_pixels = 0L
+  budget.exports -= num_ex_syms
   while new_syms.length().to_int64() < num_new_syms {
     let dh = match iadh.decode(mq) {
       Some(v) => v
@@ -61,6 +62,7 @@ fn decode_jbig2_symbol_dictionary(
       raise CorruptContainer("invalid JBIG2 symbol height class")
     }
     hc_height = next_h.to_int()
+    let first_symbol = new_syms.length()
     let mut sym_width = 0
     while true {
       match iadw.decode(mq) {
@@ -76,16 +78,22 @@ fn decode_jbig2_symbol_dictionary(
             raise CorruptContainer("invalid JBIG2 symbol width")
           }
           sym_width = next_w.to_int()
-          total_sym_pixels += sym_width.to_int64() * hc_height.to_int64()
-          if total_sym_pixels > limits.max_pixels {
-            raise LimitExceeded("JBIG2 symbol dictionary pixels")
+          let pixels = sym_width.to_int64() * hc_height.to_int64()
+          let bytes = (sym_width.to_int64() + 7L) / 8L * hc_height.to_int64()
+          if pixels > budget.symbol_pixels || bytes > budget.symbol_bytes {
+            raise LimitExceeded("JBIG2 symbol dictionary size")
           }
+          budget.symbol_pixels -= pixels
+          budget.symbol_bytes -= bytes
           let sym = decode_generic_region_mq_with(
             mq, gb_contexts, sym_width, hc_height, sdtemplate, false, at, limits,
           )
           new_syms.push(sym)
         }
       }
+    }
+    if new_syms.length() == first_symbol {
+      raise CorruptContainer("empty JBIG2 height class")
     }
   }
   let all_syms : Array[Jbig2Bitmap] = []
@@ -138,6 +146,7 @@ fn jbig2_ceil_log2(n : Int32) -> Int32 {
 /// Decode a JBIG2 Text Region segment payload (types 4, 6, 7).
 fn decode_jbig2_text_region(
   seg : Bytes,
+  budget : Jbig2Budget,
   syms : Array[Jbig2Bitmap],
   limits : Limits,
 ) -> (Jbig2Bitmap, Int32, Int32, Int32) raise CodecError {
@@ -148,7 +157,7 @@ fn decode_jbig2_text_region(
   let height = jbig2_u32_be(seg, 4)
   let x = jbig2_u32_be(seg, 8)
   let y = jbig2_u32_be(seg, 12)
-  let ext_comb_op = seg[16].to_int() & 0x07
+  let ext_comb_op = jbig2_region_operator(seg[16])
   if width <= 0L || height <= 0L {
     raise CorruptContainer("invalid JBIG2 text region dimensions")
   }
@@ -193,7 +202,7 @@ fn decode_jbig2_text_region(
     sb_def_pixel,
     limits,
   )
-  let mq = MqDecoder::new(seg, 23, seg.length(), limits)
+  let mq = MqDecoder::new(seg, 23, budget)
   let iadt = Jbig2IntDecoder::new()
   let iafs = Jbig2IntDecoder::new()
   let iads = Jbig2IntDecoder::new()
@@ -241,6 +250,9 @@ fn decode_jbig2_text_region(
           None => raise CorruptContainer("unexpected OOB in JBIG2 IAIT")
         }
       }
+      if cur_t < 0L || cur_t >= sb_strips.to_int64() {
+        raise CorruptContainer("JBIG2 symbol outside text strip")
+      }
       let t = strip_t + cur_t
       let sym_id = iaid.decode(mq)
       if sym_id < 0 || sym_id >= syms.length() {
@@ -273,7 +285,7 @@ fn decode_jbig2_text_region(
         px <= 2147483647L &&
         py >= -2147483648L &&
         py <= 2147483647L {
-        region.compose(sym, px.to_int(), py.to_int(), sb_comb_op)
+        region.compose(sym, px.to_int(), py.to_int(), sb_comb_op, budget)
       }
       if !transposed && (ref_corner == 0 || ref_corner == 1) {
         cur_s += wi - 1L

@@ -35,7 +35,7 @@ fn Jbig2Bitmap::new(
 
 ///|
 fn Jbig2Bitmap::from_bitimage(image : BitImage) -> Jbig2Bitmap {
-  let stride = (image.width + 7) / 8
+  let stride = ((image.width.to_int64() + 7L) / 8L).to_int()
   let data = FixedArray::make(image.data.length(), b'\x00')
   for i in 0..<image.data.length() {
     data[i] = image.data[i]
@@ -114,6 +114,7 @@ fn Jbig2Bitmap::compose(
   x : Int32,
   y : Int32,
   op : Int32,
+  budget : Jbig2Budget,
 ) -> Unit raise CodecError {
   if op < 0 || op > 4 {
     raise CorruptContainer("invalid JBIG2 combination operator \{op}")
@@ -143,6 +144,7 @@ fn Jbig2Bitmap::compose(
   if x0 >= x1 || y0 >= y1 {
     return
   }
+  budget.charge_pixels((x1 - x0).to_int64() * (y1 - y0).to_int64())
   for dy in y0..<y1 {
     let sy = dy - y
     for dx in x0..<x1 {

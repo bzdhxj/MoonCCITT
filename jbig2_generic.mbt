@@ -1,4 +1,26 @@
 ///|
+fn jbig2_template_pixel(
+  x : Int32,
+  y : Int32,
+) -> (Int32, Int32) raise CodecError {
+  if y > 0 || (y == 0 && x >= 0) {
+    raise CorruptContainer("JBIG2 template references an undecoded pixel")
+  }
+  (x, y)
+}
+
+///|
+fn jbig2_region_operator(flags : Byte) -> Int32 raise CodecError {
+  if (flags.to_int() & 0xF8) != 0 {
+    raise Unsupported("JBIG2 region flags")
+  }
+  if flags.to_int() > 4 {
+    raise CorruptContainer("invalid JBIG2 combination operator")
+  }
+  flags.to_int()
+}
+
+///|
 fn jbig2_gb_context_size(template : Int32) -> Int32 raise CodecError {
   match template {
     0 => 65536
@@ -122,6 +144,7 @@ fn decode_generic_region_mq_with(
 /// Decode a JBIG2 Generic Region segment payload (types 36, 38, 39).
 fn decode_jbig2_generic_region(
   seg : Bytes,
+  budget : Jbig2Budget,
   limits : Limits,
 ) -> (Jbig2Bitmap, Int32, Int32, Int32) raise CodecError {
   if seg.length() < 18 {
@@ -131,7 +154,7 @@ fn decode_jbig2_generic_region(
   let height = jbig2_u32_be(seg, 4)
   let x = jbig2_u32_be(seg, 8)
   let y = jbig2_u32_be(seg, 12)
-  let comb_op = seg[16].to_int() & 0x07
+  let comb_op = jbig2_region_operator(seg[16])
   if width <= 0L || height <= 0L {
     raise CorruptContainer("invalid JBIG2 generic region dimensions")
   }
@@ -147,7 +170,7 @@ fn decode_jbig2_generic_region(
   let template = (flags >> 1) & 3
   let tpgdon = (flags & 8) != 0
   let ext_template = (flags & 16) != 0
-  if ext_template {
+  if ext_template || (flags & 0xE0) != 0 {
     raise Unsupported("JBIG2 extended generic template")
   }
   let w = width.to_int()
@@ -161,7 +184,13 @@ fn decode_jbig2_generic_region(
       black_is_1=true,
       end_of_block=false,
     )
-    let (img, _) = decode_bare(payload, params, limits, false)
+    let (img, used) = decode_bare(
+      payload,
+      params,
+      { ..limits, max_code_steps: budget.steps, },
+      false,
+    )
+    budget.steps -= used
     return (Jbig2Bitmap::from_bitimage(img), x.to_int(), y.to_int(), comb_op)
   }
   let at_count = if template == 0 { 4 } else { 1 }
@@ -173,9 +202,9 @@ fn decode_jbig2_generic_region(
   for i in 0..<at_count {
     let ax = jbig2_i8(seg[18 + i * 2])
     let ay = jbig2_i8(seg[18 + i * 2 + 1])
-    at.push((ax, ay))
+    at.push(jbig2_template_pixel(ax, ay))
   }
-  let mq = MqDecoder::new(seg, header_len, seg.length(), limits)
+  let mq = MqDecoder::new(seg, header_len, budget)
   let contexts = FixedArray::make(jbig2_gb_context_size(template), 0)
   let bitmap = decode_generic_region_mq_with(
     mq, contexts, w, h, template, tpgdon, at, limits,

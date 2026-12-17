@@ -40,8 +40,7 @@ priv struct MqDecoder {
   mut c : UInt32
   mut a : UInt32
   mut ct : Int32
-  mut steps : Int64
-  max_steps : Int64
+  budget : Jbig2Budget
 }
 
 ///|
@@ -78,9 +77,13 @@ fn MqDecoder::bytein(self : MqDecoder) -> Unit {
 fn MqDecoder::new(
   data : Bytes,
   start : Int32,
-  end : Int32,
-  limits : Limits,
-) -> MqDecoder {
+  budget : Jbig2Budget,
+) -> MqDecoder raise CodecError {
+  let end = data.length()
+  // Annex E permits virtual fill bits only after the arithmetic terminator.
+  if end - start < 2 || data[end - 2] != b'\xff' || data[end - 1] != b'\xac' {
+    raise CorruptContainer("missing JBIG2 MQ terminator")
+  }
   let dec : MqDecoder = {
     data,
     end,
@@ -88,8 +91,7 @@ fn MqDecoder::new(
     c: 0U,
     a: 0x8000U,
     ct: 0,
-    steps: 0L,
-    max_steps: limits.max_code_steps,
+    budget,
   }
   dec.c = dec.byte_at(dec.pos) << 16
   dec.bytein()
@@ -117,10 +119,10 @@ fn MqDecoder::decode_bit(
   contexts : FixedArray[Int32],
   index : Int32,
 ) -> Int32 raise CodecError {
-  self.steps += 1L
-  if self.steps > self.max_steps {
+  if self.budget.steps <= 0L {
     raise LimitExceeded("JBIG2 MQ decode steps")
   }
+  self.budget.steps -= 1L
   let entry = contexts[index]
   let state = entry & 0x7F
   let mps = (entry >> 7) & 1
