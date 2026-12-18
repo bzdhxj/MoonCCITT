@@ -44,6 +44,9 @@ pub suberror CodecError {
   CorruptContainer(String)
   Unsupported(String)
 }
+pub fn CodecError::equal(Self, Self) -> Bool
+pub fn CodecError::not_equal(Self, Self) -> Bool
+pub fn CodecError::to_repr(Self) -> @debug.Repr
 
 // Types and methods
 #derive(Eq, @debug.Debug)
@@ -52,7 +55,10 @@ pub struct BitImage {
   height : Int32
   data : Bytes
 }
+pub fn BitImage::equal(Self, Self) -> Bool
 pub fn BitImage::new(Int32, Int32, Bytes, limits? : Limits) -> Result[Self, CodecError]
+pub fn BitImage::not_equal(Self, Self) -> Bool
+pub fn BitImage::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum FaxEncoding {
@@ -60,6 +66,9 @@ pub(all) enum FaxEncoding {
   G3_2D(Int32)
   G4
 }
+pub fn FaxEncoding::equal(Self, Self) -> Bool
+pub fn FaxEncoding::not_equal(Self, Self) -> Bool
+pub fn FaxEncoding::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct FaxParams {
@@ -73,7 +82,10 @@ pub(all) struct FaxParams {
   lsb_first : Bool
   damaged_rows_before_error : Int32
 }
+pub fn FaxParams::equal(Self, Self) -> Bool
 pub fn FaxParams::new(Int32, Int32, encoding? : FaxEncoding, black_is_1? : Bool, encoded_byte_align? : Bool, end_of_line? : Bool, end_of_block? : Bool, lsb_first? : Bool) -> Self
+pub fn FaxParams::not_equal(Self, Self) -> Bool
+pub fn FaxParams::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Limits {
@@ -85,6 +97,9 @@ pub(all) struct Limits {
   max_code_steps : Int64
 }
 pub fn Limits::default() -> Self
+pub fn Limits::equal(Self, Self) -> Bool
+pub fn Limits::not_equal(Self, Self) -> Bool
+pub fn Limits::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct PdfCcittParams {
@@ -97,14 +112,20 @@ pub(all) struct PdfCcittParams {
   black_is_1 : Bool
   damaged_rows_before_error : Int32
 }
+pub fn PdfCcittParams::equal(Self, Self) -> Bool
 pub fn PdfCcittParams::new(k? : Int32, end_of_line? : Bool, encoded_byte_align? : Bool, columns? : Int32, rows? : Int32, end_of_block? : Bool, black_is_1? : Bool, damaged_rows_before_error? : Int32) -> Self
+pub fn PdfCcittParams::not_equal(Self, Self) -> Bool
 pub fn PdfCcittParams::to_fax_params(Self) -> FaxParams
+pub fn PdfCcittParams::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) struct PdfJbig2Params {
   globals : Bytes
 }
+pub fn PdfJbig2Params::equal(Self, Self) -> Bool
 pub fn PdfJbig2Params::new(globals? : Bytes) -> Self
+pub fn PdfJbig2Params::not_equal(Self, Self) -> Bool
+pub fn PdfJbig2Params::to_repr(Self) -> @debug.Repr
 
 pub(all) enum TiffCompression {
   Rle

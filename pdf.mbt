@@ -13,6 +13,12 @@ pub(all) struct PdfCcittParams {
 }
 
 ///|
+pub extend PdfCcittParams with Eq::{equal, not_equal}
+
+///|
+pub extend PdfCcittParams with @debug.Debug::{to_repr}
+
+///|
 /// Create PDF `/CCITTFaxDecode` parameters using ISO 32000-1 Table 11 defaults.
 pub fn PdfCcittParams::new(
   k~ : Int32 = 0,
@@ -75,6 +81,12 @@ pub fn decode_pdf_ccitt(
 pub(all) struct PdfJbig2Params {
   globals : Bytes
 }
+
+///|
+pub extend PdfJbig2Params with Eq::{equal, not_equal}
+
+///|
+pub extend PdfJbig2Params with @debug.Debug::{to_repr}
 
 ///|
 /// Create PDF `/JBIG2Decode` parameters with an optional `JBIG2Globals` stream.

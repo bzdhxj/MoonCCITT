@@ -120,16 +120,16 @@ test "PdfCcittParams defaults match ISO 32000-1 Table 11" {
   assert_false(p.black_is_1)
   assert_eq(p.damaged_rows_before_error, 0)
   let fax = p.to_fax_params()
-  assert_eq(fax.encoding, @MoonCCITT.FaxEncoding::G3_1D)
+  assert_eq(fax.encoding, G3_1D)
   assert_false(fax.lsb_first)
 }
 
 ///|
 test "PdfCcittParams maps negative K to G4 and positive K to G3_2D" {
   let g4 = @MoonCCITT.PdfCcittParams::new(k=-1, columns=16).to_fax_params()
-  assert_eq(g4.encoding, @MoonCCITT.FaxEncoding::G4)
+  assert_eq(g4.encoding, G4)
   let mr = @MoonCCITT.PdfCcittParams::new(k=4, columns=16).to_fax_params()
-  assert_eq(mr.encoding, @MoonCCITT.FaxEncoding::G3_2D(4))
+  assert_eq(mr.encoding, G3_2D(4))
 }
 
 ///|

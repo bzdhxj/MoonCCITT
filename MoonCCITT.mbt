@@ -9,6 +9,12 @@ pub struct BitImage {
 }
 
 ///|
+pub extend BitImage with Eq::{equal, not_equal}
+
+///|
+pub extend BitImage with @debug.Debug::{to_repr}
+
+///|
 /// The ITU-T compression mode and (for MR encoding) the interval between MH rows.
 #derive(Eq, Debug)
 pub(all) enum FaxEncoding {
@@ -16,6 +22,12 @@ pub(all) enum FaxEncoding {
   G3_2D(Int32)
   G4
 }
+
+///|
+pub extend FaxEncoding with Eq::{equal, not_equal}
+
+///|
+pub extend FaxEncoding with @debug.Debug::{to_repr}
 
 ///|
 /// Parameters for a bare CCITT stream. When end_of_block is set, the decoder
@@ -32,6 +44,12 @@ pub(all) struct FaxParams {
   lsb_first : Bool
   damaged_rows_before_error : Int32
 }
+
+///|
+pub extend FaxParams with Eq::{equal, not_equal}
+
+///|
+pub extend FaxParams with @debug.Debug::{to_repr}
 
 ///|
 /// Create parameters for a bare stream. Raw bit order is MSB-first by default.
@@ -71,6 +89,12 @@ pub(all) struct Limits {
 }
 
 ///|
+pub extend Limits with Eq::{equal, not_equal}
+
+///|
+pub extend Limits with @debug.Debug::{to_repr}
+
+///|
 /// Default budgets for document-sized images.
 pub fn Limits::default() -> Limits {
   {
@@ -95,6 +119,12 @@ pub suberror CodecError {
   CorruptContainer(String)
   Unsupported(String)
 }
+
+///|
+pub extend CodecError with Eq::{equal, not_equal}
+
+///|
+pub extend CodecError with @debug.Debug::{to_repr}
 
 ///|
 fn checked_stride(

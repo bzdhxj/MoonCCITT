@@ -115,9 +115,9 @@ fn fax_params(
 ) -> @fax.FaxParams raise UsageError {
   let (encoding, eol, align, eob) = match compression(options) {
     Rle => (@fax.FaxEncoding::G3_1D, false, true, false)
-    Group3 => (@fax.FaxEncoding::G3_1D, true, false, true)
-    Group3_2D(k) => (@fax.FaxEncoding::G3_2D(k), true, false, true)
-    Group4 => (@fax.FaxEncoding::G4, false, false, true)
+    Group3 => (G3_1D, true, false, true)
+    Group3_2D(k) => (G3_2D(k), true, false, true)
+    Group4 => (G4, false, false, true)
   }
   @fax.FaxParams::new(
     width,
@@ -338,7 +338,7 @@ fn jbig2_path(path : String) -> Bool {
 ///|
 async fn collect_bench_files(input : String) -> Array[String] {
   let kind = @fs.kind(input)
-  if kind == @fs.FileKind::Directory {
+  if kind == Directory {
     let names = @fs.readdir(input, sort=true)
     let files : Array[String] = []
     for name in names {
@@ -353,7 +353,7 @@ async fn collect_bench_files(input : String) -> Array[String] {
           "/"
         }
         let path = "\{input}\{sep}\{name}"
-        if @fs.kind(path, follow_symlink=false) == @fs.FileKind::Regular {
+        if @fs.kind(path, follow_symlink=false) == Regular {
           files.push(path)
         }
       }

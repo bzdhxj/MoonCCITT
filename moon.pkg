@@ -1,4 +1,10 @@
 import {
   "moonbitlang/core/buffer",
+  "moonbitlang/core/debug",
   "moonbitlang/core/encoding/utf8",
 }
+
+// The public codec contract represents failures as data. Keep Result so
+// callers can match error categories without changing the 0.1 API.
+
+warnings = "-result_error_return"
