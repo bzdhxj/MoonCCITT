@@ -1,6 +1,6 @@
 # MoonCCITT
 
-MoonCCITT encodes and decodes one-bit document images with CCITT Group 3 and Group 4, and decodes JBIG2 (ISO/IEC 14492). The library is pure MoonBit and works on `native`, `js`, and `wasm-gc` without third-party runtime dependencies. It reads and writes bare CCITT streams, raw P4 PBM, classic single-page or multi-page bilevel TIFF, PDF `/CCITTFaxDecode` & `/JBIG2Decode` filter parameters, and standalone or embedded JBIG2 streams.
+MoonCCITT encodes and decodes one-bit document images with CCITT Group 3 and Group 4, and decodes JBIG2 (ISO/IEC 14492). The library is pure MoonBit and works on `native`, `js`, and `wasm-gc` without third-party runtime dependencies. It reads and writes bare CCITT streams, P4 PBM and classic single-page or multi-page bilevel TIFF. PDF readers can pass extracted `/CCITTFaxDecode` and `/JBIG2Decode` streams directly to the filter adapters.
 
 ## Add the library
 
@@ -64,25 +64,43 @@ For Group 3 MR, `k` must be positive. Encoding writes a one-dimensional row at t
 
 ### Decode a fax stream extracted from a PDF
 
-Map a negative `/K` to `G4`, zero to `G3_1D` and positive `/K` to `G3_2D(k)`. Match the extracted stream's width, row count, alignment and framing. Pass only the bytes of the `/CCITTFaxDecode` stream. The API accepts codec parameters directly, so PDF dictionaries and page structure stay in the calling application.
+Use `PdfCcittParams::new` to map `/DecodeParms`. Negative `/K` selects `G4`, zero selects `G3_1D` and positive values select `G3_2D(k)`. The PDF defaults are `k=0`, `columns=1728`, `rows=0`, `black_is_1=false`, `end_of_block=true`, both alignment and EOL flags false, and zero damaged rows. The calling application extracts the stream and parses the dictionary.
 
 The following bytes encode an eight-pixel row with `/K -1`, `/Columns 8`, `/BlackIs1 true` and `/EncodedByteAlign true`.
 
 ```mbt check
 ///|
 test "decode an aligned PDF-style fax stream" {
-  let params = @MoonCCITT.FaxParams::new(
-    8,
-    0,
-    encoding=G4,
+  let params = @MoonCCITT.PdfCcittParams::new(
+    columns=8,
+    k=-1,
     black_is_1=true,
     encoded_byte_align=true,
   )
-  let image = @MoonCCITT.decode_ccitt(b"\x2f\xc0\x00\x10\x01", params).unwrap()
+  let image = @MoonCCITT.decode_pdf_ccitt(b"\x2f\xc0\x00\x10\x01", params~).unwrap()
   assert_eq(image.height, 1)
   assert_eq(image.data, b"\x30")
 }
 ```
+
+## Decode JBIG2 for a document preview
+
+`decode_jbig2(data)` reads the first page of a sequential or random-access JBIG2 file. For an embedded PDF stream, supply the optional shared dictionary bytes through `PdfJbig2Params::new(globals=...)`. Pass the decoded `BitImage` to the renderer or convert it to P4 for an OCR pipeline.
+
+This embedded example has a page information segment and a template 3 generic region containing eight black pixels.
+
+```mbt check
+///|
+test "embedded JBIG2 to a canonical P4 bitmap" {
+  let page = b"\x00\x00\x00\x00\x30\x00\x01\x00\x00\x00\x13\x00\x00\x00\x08\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
+  let region = b"\x00\x00\x00\x01\x26\x00\x01\x00\x00\x00\x18\x00\x00\x00\x08\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x06\x02\xff\xff\x7f\xff\xac"
+  let params = @MoonCCITT.PdfJbig2Params::new()
+  let image = @MoonCCITT.decode_pdf_jbig2(page + region, params~).unwrap()
+  assert_eq(@MoonCCITT.bitimage_to_pbm(image).unwrap(), b"P4\n8 1\n\xff")
+}
+```
+
+The decoder supports arithmetic-coded generic regions (templates 0–3, adaptive pixels and typical prediction), MMR regions, symbol dictionaries and text regions. It handles chained dictionaries, exported symbol subsets, all four text corners and transposition. Pattern dictionaries, halftone and refinement regions, retained dictionary contexts and Huffman coding return `Unsupported`.
 
 ## Convert between PBM and TIFF
 
@@ -116,7 +134,28 @@ test "P4 to Group 3 MR TIFF and back" {
 
 `TiffOptions::new` defaults to `Group4`, MSB-first and WhiteIsZero. `g3_fill_bits=true` aligns the end of each TIFF Group 3 EOL to a byte boundary. `TiffPage` returns the normalized bitmap plus `compression`, `two_dimensional`, `lsb_first`, `black_is_1` and `strip_bytes`.
 
-TIFF input accepts both byte orders, both FillOrder values and either bilevel photometric interpretation. TIFF output uses a classic little-endian header with one page and one strip. The supported layout uses one bit per sample, one sample per pixel and top-left orientation.
+TIFF input accepts both byte orders, both FillOrder values and either bilevel photometric interpretation. TIFF output has little-endian directories and one strip per page. The supported layout uses one bit per sample, one sample per pixel and top-left orientation.
+
+### Process an archive one page at a time
+
+`decode_tiff_bilevel` requires a single page. Use `decode_tiff_pages` to collect the entire archive or `visit_tiff_pages` to decode one page at a time from the input bytes. Returning `false` stops before the next directory. A later error cannot undo earlier visits. The array and iterator encoders accept mixed page sizes.
+
+```mbt check
+///|
+test "visit just the first page of a TIFF archive" {
+  let first = @MoonCCITT.BitImage::new(8, 1, b"\x55").unwrap()
+  let last = @MoonCCITT.BitImage::new(1, 2, b"\x80\x00").unwrap()
+  let archive = @MoonCCITT.encode_tiff_iter([first, last].iter()).unwrap()
+  let preview = []
+  let count = @MoonCCITT.visit_tiff_pages(archive, fn(page) {
+    preview.push(page.image)
+    false
+  }).unwrap()
+  assert_eq(count, 1)
+  assert_eq(preview, [first])
+  assert_eq(@MoonCCITT.decode_tiff_pages(archive).unwrap()[1].image, last)
+}
+```
 
 ## Bound memory and decoding work
 
@@ -128,9 +167,9 @@ Pass `limits=` to bitmap construction, encoding or decoding. Tighten the default
 | `max_pixels` | 100,000,000 |
 | `max_input_bytes` | 64 MiB |
 | `max_output_bytes` | 64 MiB |
-| `max_code_steps` | 600,000,000 coded bits |
+| `max_code_steps` | 600,000,000 coded bits or MQ decisions |
 
-The output byte budget covers the generated bitmap, encoded stream or container, depending on the operation. It is a logical size limit. Process memory also includes working buffers and the runtime.
+The output byte budget covers the generated bitmap, encoded stream or container, depending on the operation. TIFF page visits share pixel, byte and coded-bit limits. JBIG2 globals and page segments share the input and coding budgets. An additional pixel-work counter limits repeated JBIG2 composition and canvas copying. Process memory also includes working buffers and the runtime.
 
 ```mbt check
 ///|
@@ -152,10 +191,10 @@ The examples use `unwrap()` with fixed inputs. For external data, match the `Res
 | `LimitExceeded(message)` | An input, dimension, pixel, output or coded-bit budget is exceeded. |
 | `InvalidCodeword(bit_offset, row)` | The prefix, framing or row transition is invalid. |
 | `UnexpectedEof(bit_offset, row)` | The stream ended before a complete code, scanline or end marker. |
-| `CorruptContainer(message)` | The P4 or TIFF structure is malformed or truncated. |
+| `CorruptContainer(message)` | The P4, TIFF or JBIG2 structure is malformed or truncated. |
 | `Unsupported(message)` | The input requests a feature outside the supported format subset. |
 
-Bit offsets and rows start at zero. For TIFF fax errors, the offset is relative to the compressed strip. The current format subset excludes PDF file parsing, JBIG2, BigTIFF, multiple TIFF pages or strips, tiles, uncompressed CCITT extensions and damaged-row recovery.
+Bit offsets and rows start at zero. For TIFF fax errors, the offset is relative to the compressed strip. The format subset excludes PDF object parsing, JBIG2 encoding, BigTIFF, multiple strips per page, tiles, uncompressed CCITT extensions and damaged-row recovery.
 
 ## API at a glance
 
@@ -163,6 +202,10 @@ Bit offsets and rows start at zero. For TIFF fax errors, the offset is relative 
 | --- | --- |
 | Construct or normalize a packed bitmap | `BitImage::new` |
 | Decode or encode a raw fax stream | `decode_ccitt` / `encode_ccitt` |
+| Decode a JBIG2 page, optionally with `globals=` | `decode_jbig2` |
+| Apply PDF filter parameters | `decode_pdf_ccitt` / `decode_pdf_jbig2` |
+| Read an archive into memory or visit each page | `decode_tiff_pages` / `visit_tiff_pages` |
+| Write a TIFF from an array or an iterator | `encode_tiff_pages` / `encode_tiff_iter` |
 | Decode a single-strip bilevel TIFF | `decode_tiff_bilevel` |
 | Encode TIFF with defaults or custom settings | `encode_tiff_g4` / `encode_tiff_bilevel` |
 | Read or write raw P4 PBM | `pbm_to_bitimage` / `bitimage_to_pbm` |
