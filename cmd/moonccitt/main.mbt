@@ -10,6 +10,8 @@ let usage : String =
   #|Formats: rle, g3, g3-2d, g4. Use --columns WIDTH for raw input.
   #|Raw options: --rows N, --k N, --lsb-first, --black-is-0, --align,
   #|             --eol, --no-eob.
+  #|TIFF page numbers start at zero. Directory benchmarks read PBM, TIFF,
+  #|and JBIG2 files. Supply --globals FILE for an embedded page dictionary.
   #|Use --force to replace an existing output or report.
 
 ///|
@@ -156,6 +158,7 @@ async fn decode_input(
   bytes : Bytes,
   options : Map[String, String],
   info : Map[String, Json],
+  embedded~ : Bool = false,
 ) -> @fax.BitImage {
   if options.contains("--columns") {
     let width = number(options, "--columns", 0)
@@ -169,8 +172,10 @@ async fn decode_input(
     info["format"] = Json::string("pbm")
     return codec_result(@fax.pbm_to_bitimage(bytes))
   }
+  let is_tiff = bytes.has_prefix(b"II"[:]) || bytes.has_prefix(b"MM"[:])
   if bytes.has_prefix(b"\x97\x4a\x42\x32\x0d\x0a\x1a\x0a"[:]) ||
-    options.contains("--globals") {
+    embedded ||
+    (options.contains("--globals") && !is_tiff) {
     let globals = match options.get("--globals") {
       Some(path) => read_input(path)
       None => b""
@@ -178,7 +183,7 @@ async fn decode_input(
     info["format"] = Json::string("jbig2")
     return codec_result(@fax.decode_jbig2(bytes, globals~))
   }
-  if bytes.has_prefix(b"II"[:]) || bytes.has_prefix(b"MM"[:]) {
+  if is_tiff {
     let page_index = number(options, "--page", 0)
     let mut selected = None
     let mut index = 0
@@ -229,20 +234,12 @@ async fn read_input(path : String) -> Bytes {
 async fn write_output(path : String, data : Bytes, force : Bool) -> Unit {
   let temporary = "\{path}.moonccitt-\{@async.now()}"
   let file = @fs.open(temporary, mode=WriteOnly, create_mode=CreateNew)
-  try {
-    {
-      defer file.close()
-      file.write(data[:])
-    }
-    @fs.rename(temporary, path, replace=force)
-  } catch {
-    error => {
-      @fs.remove(temporary, allow_missing=true) catch {
-        _ => ()
-      }
-      raise error
-    }
+  errdefer (@fs.remove(temporary, allow_missing=true) catch { _ => () })
+  {
+    defer file.close()
+    file.write(data[:])
   }
+  @fs.rename(temporary, path, replace=force)
 }
 
 ///|
@@ -301,7 +298,7 @@ async fn run_verify(options : Map[String, String]) -> Unit {
     "command": Json::string("verify"),
     "input_bytes": Json::number(bytes.length().to_double()),
   }
-  let image = decode_input(bytes, options, info)
+  let image = decode_input(bytes, options, info, embedded=jbig2_path(input))
   let use_tiff = options.contains("--tiff")
   let (encoded, decoded) = if use_tiff {
     let tiff_opts = tiff_options_from(options)
@@ -333,25 +330,36 @@ async fn run_verify(options : Map[String, String]) -> Unit {
 }
 
 ///|
+fn jbig2_path(path : String) -> Bool {
+  let lower = path.to_lower()
+  lower.has_suffix(".jb2") || lower.has_suffix(".jbig2")
+}
+
+///|
 async fn collect_bench_files(input : String) -> Array[String] {
   let kind = @fs.kind(input)
   if kind == @fs.FileKind::Directory {
     let names = @fs.readdir(input, sort=true)
     let files : Array[String] = []
     for name in names {
-      if name.has_suffix(".pbm") ||
-        name.has_suffix(".tif") ||
-        name.has_suffix(".tiff") {
+      let lower = name.to_lower()
+      if lower.has_suffix(".pbm") ||
+        lower.has_suffix(".tif") ||
+        lower.has_suffix(".tiff") ||
+        jbig2_path(name) {
         let sep = if input.has_suffix("/") || input.has_suffix("\\") {
           ""
         } else {
           "/"
         }
-        files.push("\{input}\{sep}\{name}")
+        let path = "\{input}\{sep}\{name}"
+        if @fs.kind(path, follow_symlink=false) == @fs.FileKind::Regular {
+          files.push(path)
+        }
       }
     }
     if files.is_empty() {
-      raise UsageError("no .pbm or .tif/.tiff files found in \{input}")
+      raise UsageError("no PBM, TIFF or JBIG2 files found in \{input}")
     }
     files
   } else {
@@ -372,8 +380,7 @@ async fn run_bench(options : Map[String, String]) -> Unit {
   let mut decode_ms = 0L
   for path in files {
     let bytes = read_input(path)
-    let tmp_info : Map[String, Json] = {}
-    let image = decode_input(bytes, options, tmp_info)
+    let image = decode_input(bytes, options, Map([]), embedded=jbig2_path(path))
     total_pixels += image.width.to_int64() * image.height.to_int64()
     total_raw_bytes += image.data.length().to_int64()
     let t0 = @async.now()
@@ -441,6 +448,11 @@ async fn run_bench(options : Map[String, String]) -> Unit {
 
 ///|
 async fn run_cli(verb : String, options : Map[String, String]) -> Unit {
+  if options.get("--report") is Some(path) &&
+    !options.contains("--force") &&
+    @fs.exists(path) {
+    raise UsageError("report already exists, use --force to replace it")
+  }
   match verb {
     "jbig2-decode" => {
       run_jbig2_decode(options)
@@ -474,7 +486,7 @@ async fn run_cli(verb : String, options : Map[String, String]) -> Unit {
     "command": Json::string(verb),
     "input_bytes": Json::number(bytes.length().to_double()),
   }
-  let image = decode_input(bytes, options, info)
+  let image = decode_input(bytes, options, info, embedded=jbig2_path(input))
   info["width"] = Json::number(image.width.to_double())
   info["height"] = Json::number(image.height.to_double())
   if output is Some(path) {
@@ -504,16 +516,18 @@ async fn run_cli(verb : String, options : Map[String, String]) -> Unit {
 }
 
 ///|
-fn error_category(error : Error) -> String {
+fn describe_error(error : Error) -> (String, String) {
   match error {
-    @fax.InvalidParam(_) => "InvalidParam"
-    @fax.LimitExceeded(_) => "LimitExceeded"
-    @fax.InvalidCodeword(_, _) => "InvalidCodeword"
-    @fax.UnexpectedEof(_, _) => "UnexpectedEof"
-    @fax.CorruptContainer(_) => "CorruptContainer"
-    @fax.Unsupported(_) => "Unsupported"
-    UsageError(_) => "InvalidArguments"
-    _ => "IO"
+    @fax.InvalidParam(reason) => ("InvalidParam", reason)
+    @fax.LimitExceeded(reason) => ("LimitExceeded", reason)
+    @fax.InvalidCodeword(bit, row) =>
+      ("InvalidCodeword", "invalid code at bit \{bit}, row \{row}")
+    @fax.UnexpectedEof(bit, row) =>
+      ("UnexpectedEof", "unexpected end at bit \{bit}, row \{row}")
+    @fax.CorruptContainer(reason) => ("CorruptContainer", reason)
+    @fax.Unsupported(reason) => ("Unsupported", reason)
+    UsageError(reason) => ("InvalidArguments", reason)
+    _ => ("IO", error.to_string())
   }
 }
 
@@ -525,11 +539,11 @@ async fn main {
     [verb, .. rest] =>
       run_cli(verb, parse_args(rest)) catch {
         error => {
-          let message = error.to_string()
+          let (category, message) = describe_error(error)
           if rest.contains("--json") {
             let json = Json::object({
               "status": Json::string("error"),
-              "category": Json::string(error_category(error)),
+              "category": Json::string(category),
               "message": Json::string(message),
             })
             @stdio.stderr.text.write(json.stringify() + "\n")

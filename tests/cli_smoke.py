@@ -48,6 +48,11 @@ def main(cli):
         assert json.loads(info)["compression"] == 4
         run(cli, "decode", "--input", fax, "--output", output, "--report", report)
         assert json.loads(report.read_text(encoding="utf-8"))["width"] == 9
+        blocked = root / "blocked.pbm"
+        _, err = run(cli, "decode", "--input", fax, "--output", blocked,
+                     "--report", report, "--json", expect=1)
+        assert "report already exists" in json.loads(err)["message"]
+        assert not blocked.exists()
         assert output.read_bytes() == source.read_bytes()
         archive = root / "archive.tif"
         archive.write_bytes(big_endian_archive())
@@ -83,6 +88,28 @@ def main(cli):
         )
         assert json.loads(jb2_json)["width"] == 40
         assert jb2_out.read_bytes().startswith(b"P4\n40 20\n")
+        # Archive an embedded PDF stream directly as G4, then verify the raster.
+        archived = root / "jbig2.tif"
+        run(cli, "encode", "--input", jb2_page, "--globals", jb2_glob, "--tiff",
+            "--format", "g4", "--output", archived)
+        run(cli, "decode", "--input", archived, "--output", output, "--force")
+        assert output.read_bytes() == jb2_out.read_bytes()
+        streams = root / "streams"
+        streams.mkdir()
+        standalone = jb2_page.parent / "16_text_topleft.jb2"
+        (streams / "scan.JB2").write_bytes(standalone.read_bytes())
+        (streams / "page.PBM").write_bytes(jb2_out.read_bytes())
+        (streams / "report.txt").write_text("ignored", encoding="ascii")
+        result, _ = run(cli, "bench", "--input", streams, "--json")
+        stats = json.loads(result)
+        assert stats["files"] == 2 and stats["total_pixels"] == 1600
+        bad = streams / "truncated.jb2"
+        bad.write_bytes(standalone.read_bytes()[:40])
+        _, error = run(cli, "jbig2-decode", "--input", bad, "--output", jb2_out,
+                       "--force", "--json", expect=1)
+        assert json.loads(error)["category"] == "CorruptContainer"
+        assert "truncated" in json.loads(error)["message"]
+        assert jb2_out.read_bytes() == output.read_bytes()
         assert not list(root.glob("*.moonccitt-*"))
     print("CLI encode, decode, inspect, verify, bench, jbig2-decode, JSON reports and overwrite checks passed")
 
