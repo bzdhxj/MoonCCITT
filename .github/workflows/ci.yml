@@ -63,8 +63,11 @@ jobs:
       - run: |
           python3 tests/libtiff_interop.py "$MOONCCITT_BIN" --jobs 2
           cmp tests/corpus/libtiff-4.7.0.csv _build/libtiff-interop.csv
-      - run: |
-          python3 tests/jbig2_interop.py "$MOONCCITT_BIN" --report _build/jbig2-interop.csv
+      - name: Verify deterministic JBIG2 fixtures and reference pixels
+        run: |
+          python3 tests/generate_jbig2_corpus.py
+          git -c safe.directory="$GITHUB_WORKSPACE" diff --exit-code -- tests/corpus/jbig2
+          python3 tests/jbig2_interop.py "$MOONCCITT_BIN" --require-jbig2dec --report _build/jbig2-interop.csv
       - run: python3 tests/run_examples.py --cli "$MOONCCITT_BIN"
       - uses: actions/upload-artifact@v4
         with:

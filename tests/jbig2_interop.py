@@ -5,6 +5,7 @@ import csv
 import hashlib
 import json
 from pathlib import Path
+import re
 import shutil
 import struct
 import subprocess
@@ -147,7 +148,7 @@ def decode_with_jbig2dec_cli(jbig2dec_bin: str, page_path: Path, globals_path: P
         elif not page_path.read_bytes().startswith(MAGIC):
             cmd.append("-e")
         cmd.append(str(page_path))
-        subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        subprocess.run(cmd, check=True, capture_output=True, timeout=30)
         return parse_pbm(out_pbm.read_bytes())
 
 
@@ -180,10 +181,25 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("cli", type=Path, help="Path to moonccitt executable")
     parser.add_argument("--report", type=Path, default=ROOT / "_build" / "jbig2-interop.csv")
+    parser.add_argument("--require-jbig2dec", action="store_true",
+                        help="require the pinned command-line reference used by CI")
     args = parser.parse_args()
 
     manifest = json.loads((CORPUS_DIR / "manifest.json").read_text(encoding="utf-8"))
     jbig2dec_bin = shutil.which("jbig2dec")
+    if args.require_jbig2dec:
+        if not jbig2dec_bin:
+            parser.error("jbig2dec 0.20 is required")
+        version = subprocess.run([jbig2dec_bin, "--version"], check=True, timeout=10,
+                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        if not re.search(r"\b0\.20\b", version.stdout):
+            parser.error(f"expected jbig2dec 0.20, found {version.stdout.strip()}")
+        print(version.stdout.strip())
+    with (CORPUS_DIR.parent / "jbig2-interop.csv").open(encoding="utf-8", newline="") as f:
+        golden = {row["stream"]: row for row in csv.DictReader(f)}
+    names = [entry["name"] for entry in manifest]
+    if len(golden) < 24 or sorted(names) != sorted(golden):
+        raise ValueError("JBIG2 manifest must cover every pinned golden stream exactly once")
     engine = "jbig2dec-cli" if jbig2dec_bin else "pymupdf-jbig2dec"
     print(f"JBIG2 reference engine: {engine} ({len(manifest)} streams)")
 
@@ -204,7 +220,7 @@ def main():
             if globals_path is not None:
                 cmd.extend(["--globals", str(globals_path)])
             t0 = time.perf_counter()
-            subprocess.run(cmd, check=True)
+            subprocess.run(cmd, check=True, timeout=30)
             elapsed_ms = (time.perf_counter() - t0) * 1000.0
             mw, mh, mraster = parse_pbm(out_pbm.read_bytes())
 
@@ -217,6 +233,9 @@ def main():
         r_hash = hashlib.sha256(rraster).hexdigest()
         assert (mw, mh) == (rw, rh), f"{name}: dimension mismatch {(mw, mh)} != {(rw, rh)}"
         assert m_hash == r_hash, f"{name}: pixel SHA-256 mismatch {m_hash} != {r_hash}"
+        expected = golden[name]
+        if (mw, mh, m_hash) != (int(expected["width"]), int(expected["height"]), expected["pixel_sha256"]):
+            raise ValueError(f"{name}: decoded raster differs from the checked-in golden data")
         rows.append({
             "stream": name,
             "width": mw,
