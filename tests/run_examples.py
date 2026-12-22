@@ -30,8 +30,8 @@ def run_external_g4():
         shutil.copytree(ROOT / "examples" / "g4_roundtrip", consumer)
         (consumer / "moon.mod").write_text(
             'name = "local/moonccitt-smoke"\n'
-            'version = "0.2.0"\n'
-            'import { "bzdhxj/MoonCCITT@0.2.0" }\n',
+            'version = "0.2.1"\n'
+            'import { "bzdhxj/MoonCCITT@0.2.1" }\n',
             encoding="utf-8",
         )
         subprocess.run(["moon", "work", "init", str(consumer), str(ROOT)], cwd=temp, check=True, timeout=30)

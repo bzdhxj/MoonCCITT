@@ -11,7 +11,7 @@ MoonCCITT is a pure MoonBit bilevel document image codec supporting **CCITT Grou
 | Bare CCITT Group 3 MH | One-dimensional run lengths with optional EOL and RTC | One-dimensional run lengths with configurable EOL, RTC and byte alignment |
 | Bare CCITT Group 3 MR | Tagged one- and two-dimensional rows | Tagged rows with a configurable interval between one-dimensional rows |
 | Bare CCITT Group 4 MMR | Two-dimensional rows and EOFB | Two-dimensional rows with optional EOFB |
-| Classic bilevel TIFF | Single-page (`decode_tiff_bilevel`) or multi-page (`decode_tiff_pages`), single strip per page, Compression 2/3/4, little- or big-endian IFD | Single-page or multi-page (`encode_tiff_pages`), Compression 2/3/4, little-endian IFD |
+| Classic bilevel TIFF | Single-page (`decode_tiff_bilevel`), multi-page (`decode_tiff_pages`), or streaming (`visit_tiff_pages`), single strip per page, Compression 2/3/4, little- or big-endian IFD | Single-page (`encode_tiff_bilevel` / `encode_tiff_g4`), multi-page (`encode_tiff_pages`), or iterator (`encode_tiff_iter`), Compression 2/3/4, little-endian IFD |
 | Netpbm P4 | Single raw bitmap, including header comments and CRLF separators | Single raw bitmap with canonical row padding |
 | JBIG2 (ISO/IEC 14492) | Sequential/Random-access files & PDF embedded (`JBIG2Globals`): MQ arithmetic coder, Generic Region (templates 0–3, TPGDON, MMR), Symbol Dictionary & Text Region | Decoding only (encoding is explicitly out of scope) |
 | PDF filter adapters | Direct `/DecodeParms` mapping via `PdfCcittParams` (`decode_pdf_ccitt`) and `PdfJbig2Params` (`decode_pdf_jbig2`) | — |
@@ -67,7 +67,7 @@ The module path is `bzdhxj/MoonCCITT`. Its core APIs operate on `Bytes` and retu
 ```moonbit
 // moon.mod
 import {
-  "bzdhxj/MoonCCITT@0.2.0",
+  "bzdhxj/MoonCCITT@0.2.1",
 }
 ```
 
@@ -118,7 +118,7 @@ python tests/libtiff_interop.py _build/native/release/build/cmd/moonccitt/mooncc
 python tests/jbig2_interop.py _build/native/release/build/cmd/moonccitt/moonccitt.exe --report _build/jbig2-interop.csv
 ```
 
-The suite includes **183 tests** per backend, with **74 tests** in the two malformed-input and boundary suites. CI runs all three backends on Windows and Ubuntu. The independent consumer example imports the local module in a temporary MoonBit workspace.
+The suite includes **183 tests** per backend (177 source tests plus 6 executable doc tests in `README.mbt.md`, with **74 tests** in the two malformed-input and boundary suites) and builds with zero warnings. CI runs all three backends on Windows and Ubuntu. The independent consumer example imports the local module in a temporary MoonBit workspace.
 
 ## Interoperability
 

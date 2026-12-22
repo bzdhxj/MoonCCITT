@@ -4,12 +4,12 @@ MoonCCITT encodes and decodes one-bit document images with CCITT Group 3 and Gro
 
 ## Add the library
 
-The module is `bzdhxj/MoonCCITT`. For a registry release, use `moon add bzdhxj/MoonCCITT` or pin the version in your `moon.mod`. This guide describes `0.2.0`.
+The module is `bzdhxj/MoonCCITT`. For a registry release, use `moon add bzdhxj/MoonCCITT` or pin the version in your `moon.mod`. This guide describes `0.2.1`.
 
 ```moonbit nocheck
 ///|
 import {
-  "bzdhxj/MoonCCITT@0.2.0",
+  "bzdhxj/MoonCCITT@0.2.1",
 }
 ```
 
@@ -203,7 +203,7 @@ Bit offsets and rows start at zero. For TIFF fax errors, the offset is relative 
 | Construct or normalize a packed bitmap | `BitImage::new` |
 | Decode or encode a raw fax stream | `decode_ccitt` / `encode_ccitt` |
 | Decode a JBIG2 page, optionally with `globals=` | `decode_jbig2` |
-| Apply PDF filter parameters | `decode_pdf_ccitt` / `decode_pdf_jbig2` |
+| Apply PDF filter parameters | `PdfCcittParams::to_fax_params` / `decode_pdf_ccitt` / `decode_pdf_jbig2` |
 | Read an archive into memory or visit each page | `decode_tiff_pages` / `visit_tiff_pages` |
 | Write a TIFF from an array or an iterator | `encode_tiff_pages` / `encode_tiff_iter` |
 | Decode a single-strip bilevel TIFF | `decode_tiff_bilevel` |
