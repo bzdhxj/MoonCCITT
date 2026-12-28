@@ -148,7 +148,9 @@ def decode_with_jbig2dec_cli(jbig2dec_bin: str, page_path: Path, globals_path: P
         elif not page_path.read_bytes().startswith(MAGIC):
             cmd.append("-e")
         cmd.append(str(page_path))
-        subprocess.run(cmd, check=True, capture_output=True, timeout=30)
+        result = subprocess.run(cmd, check=True, capture_output=True, timeout=30)
+        if result.stderr:
+            raise RuntimeError(f"{page_path.name}: {result.stderr.decode(errors='replace')}")
         return parse_pbm(out_pbm.read_bytes())
 
 
@@ -198,12 +200,13 @@ def main():
     with (CORPUS_DIR.parent / "jbig2-interop.csv").open(encoding="utf-8", newline="") as f:
         golden = {row["stream"]: row for row in csv.DictReader(f)}
     names = [entry["name"] for entry in manifest]
-    if len(golden) < 24 or sorted(names) != sorted(golden):
+    if len(golden) < 45 or sorted(names) != sorted(golden):
         raise ValueError("JBIG2 manifest must cover every pinned golden stream exactly once")
     engine = "jbig2dec-cli" if jbig2dec_bin else "pymupdf-jbig2dec"
     print(f"JBIG2 reference engine: {engine} ({len(manifest)} streams)")
 
     rows = []
+    timings = {}
     for entry in manifest:
         name = entry["name"]
         page_path = CORPUS_DIR / entry["file"]
@@ -229,6 +232,10 @@ def main():
         else:
             rw, rh, rraster = decode_with_pymupdf(page_bytes, globals_bytes, mw, mh)
 
+        if 25 <= int(name[:2]) <= 45:
+            family = next(label for end, label in [(30, "Halftone"), (35, "Refinement"),
+                          (40, "Symbol/Text"), (45, "Huffman")] if int(name[:2]) <= end)
+            timings.setdefault(family, []).append(elapsed_ms)
         m_hash = hashlib.sha256(mraster).hexdigest()
         r_hash = hashlib.sha256(rraster).hexdigest()
         assert (mw, mh) == (rw, rh), f"{name}: dimension mismatch {(mw, mh)} != {(rw, rh)}"
@@ -247,6 +254,8 @@ def main():
         })
         print(f"  [PASS] {name:34s} {mw:3d}x{mh:<3d} sha256={m_hash[:16]}... ({elapsed_ms:.1f} ms)")
 
+    for group, samples in timings.items():
+        print(f"{group}: {len(samples)} CLI calls, {sum(samples):.2f} ms total")
     args.report.parent.mkdir(parents=True, exist_ok=True)
     with args.report.open("w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(

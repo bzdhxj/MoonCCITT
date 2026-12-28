@@ -3,14 +3,15 @@ let usage : String =
   #|moonccitt decode --input FILE --output PAGE.pbm [--page N] [--report FILE.json]
   #|moonccitt encode --input PAGE.pbm --output FILE [--format g4] [--tiff]
   #|moonccitt inspect --input FILE [--page N] [--globals FILE] [--json]
-  #|moonccitt jbig2-decode --input FILE --output PAGE.pbm [--globals FILE] [--report FILE.json]
+  #|moonccitt jbig2-decode --input FILE --output PAGE.pbm [--page N | --all-pages] [--globals FILE] [--report FILE.json]
   #|moonccitt verify --input FILE [--format g4] [--tiff] [--json] [--report FILE.json]
   #|moonccitt bench --input FILE_OR_DIR [--format g4] [--tiff] [--json] [--report FILE.json]
   #|
   #|Formats: rle, g3, g3-2d, g4. Use --columns WIDTH for raw input.
   #|Raw options: --rows N, --k N, --lsb-first, --black-is-0, --align,
   #|             --eol, --no-eob.
-  #|TIFF page numbers start at zero. Directory benchmarks read PBM, TIFF,
+  #|TIFF and JBIG2 page numbers start at zero. --all-pages writes a P4 sequence.
+  #| Directory benchmarks read PBM, TIFF,
   #|and JBIG2 files. Supply --globals FILE for an embedded page dictionary.
   #|Use --force to replace an existing output or report.
 
@@ -31,6 +32,7 @@ fn parse_args(args : ArrayView[String]) -> Map[String, String] raise UsageError 
         }
         match flag {
           "--tiff"
+          | "--all-pages"
           | "--force"
           | "--json"
           | "--lsb-first"
@@ -181,7 +183,11 @@ async fn decode_input(
       None => b""
     }
     info["format"] = Json::string("jbig2")
-    return codec_result(@fax.decode_jbig2(bytes, globals~))
+    let pages = codec_result(@fax.decode_jbig2_pages(bytes, globals~))
+    let index = jbig2_page_index(options, pages.length())
+    info["pages"] = Json::number(pages.length().to_double())
+    info["page"] = Json::number(index.to_double())
+    return pages[index]
   }
   if is_tiff {
     let page_index = number(options, "--page", 0)
@@ -261,6 +267,18 @@ async fn emit_report(
 }
 
 ///|
+fn jbig2_page_index(
+  options : Map[String, String],
+  count : Int32,
+) -> Int32 raise UsageError {
+  let index = number(options, "--page", 0)
+  if index < 0 || index >= count {
+    raise UsageError("page index \{index} out of range (total pages: \{count})")
+  }
+  index
+}
+
+///|
 async fn run_jbig2_decode(options : Map[String, String]) -> Unit {
   let input = required(options, "--input")
   let output = required(options, "--output")
@@ -272,8 +290,22 @@ async fn run_jbig2_decode(options : Map[String, String]) -> Unit {
     Some(path) => read_input(path)
     None => b""
   }
-  let image = codec_result(@fax.decode_jbig2(bytes, globals~))
-  let pbm = codec_result(@fax.bitimage_to_pbm(image))
+  let all = options.contains("--all-pages")
+  if all && options.contains("--page") {
+    raise UsageError("choose --page or --all-pages")
+  }
+  let pages = codec_result(@fax.decode_jbig2_pages(bytes, globals~))
+  let index = jbig2_page_index(options, pages.length())
+  let image = pages[index]
+  let pbm = if all {
+    let sequence = @buffer.Buffer()
+    for page in pages {
+      sequence.write_bytesview(codec_result(@fax.bitimage_to_pbm(page))[:])
+    }
+    sequence.to_bytes()
+  } else {
+    codec_result(@fax.bitimage_to_pbm(image))
+  }
   write_output(output, pbm, options.contains("--force"))
   let info : Map[String, Json] = {
     "status": Json::string("ok"),
@@ -285,6 +317,14 @@ async fn run_jbig2_decode(options : Map[String, String]) -> Unit {
     "height": Json::number(image.height.to_double()),
     "output_format": Json::string("pbm"),
     "output_bytes": Json::number(pbm.length().to_double()),
+  }
+  info["pages"] = Json::number(pages.length().to_double())
+  if all {
+    info["output_format"] = Json::string("pbm-sequence")
+    info.remove("width")
+    info.remove("height")
+  } else {
+    info["page"] = Json::number(index.to_double())
   }
   emit_report(info, options, None)
 }
@@ -452,6 +492,9 @@ async fn run_cli(verb : String, options : Map[String, String]) -> Unit {
     !options.contains("--force") &&
     @fs.exists(path) {
     raise UsageError("report already exists, use --force to replace it")
+  }
+  if verb != "jbig2-decode" && options.contains("--all-pages") {
+    raise UsageError("--all-pages requires jbig2-decode")
   }
   match verb {
     "jbig2-decode" => {

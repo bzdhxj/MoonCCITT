@@ -134,7 +134,7 @@ fn append_row(
     }
     left = right
   }
-  output.write_bytes(Bytes::from_array(line[:])[:])
+  output.write_bytesview(Bytes::from_array(line[:])[:])
 }
 
 ///|

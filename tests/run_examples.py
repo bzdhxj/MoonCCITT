@@ -1,4 +1,4 @@
-"""Run all ten examples, including an independent consumer module on native/js/wasm-gc."""
+"""Run all thirteen examples, including an independent consumer module on native/js/wasm-gc."""
 
 import argparse
 from pathlib import Path
@@ -17,6 +17,9 @@ EXAMPLES = (
     "libtiff_interop",
     "jbig2_pdf_embed",
     "jbig2_symbol_text",
+    "jbig2_halftone_page",
+    "jbig2_refinement_text",
+    "jbig2_huffman_stream",
     "multipage_tiff_archive",
     "wasm_gc_core",
     "fuzz_regression_harness",
@@ -30,8 +33,8 @@ def run_external_g4():
         shutil.copytree(ROOT / "examples" / "g4_roundtrip", consumer)
         (consumer / "moon.mod").write_text(
             'name = "local/moonccitt-smoke"\n'
-            'version = "0.2.1"\n'
-            'import { "bzdhxj/MoonCCITT@0.2.1" }\n',
+            'version = "0.3.0"\n'
+            'import { "bzdhxj/MoonCCITT@0.3.0" }\n',
             encoding="utf-8",
         )
         subprocess.run(["moon", "work", "init", str(consumer), str(ROOT)], cwd=temp, check=True, timeout=30)

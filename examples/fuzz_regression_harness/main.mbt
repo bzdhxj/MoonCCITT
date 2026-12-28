@@ -18,15 +18,15 @@ fn main {
   guard @fax.decode_jbig2(huge_jbig2) is Err(LimitExceeded(_)) else {
     abort("expected LimitExceeded for oversized JBIG2 page")
   }
-  // 4. JBIG2 unsupported halftone segment (type 22) guard
+  // 4. JBIG2 incomplete halftone segment (type 22) guard
   let halftone_jbig2 = b"\x00\x00\x00\x00\x16\x00\x01\x00\x00\x00\x00"
-  guard @fax.decode_jbig2(halftone_jbig2) is Err(Unsupported(_)) else {
-    abort("expected Unsupported for JBIG2 halftone segment")
+  guard @fax.decode_jbig2(halftone_jbig2) is Err(CorruptContainer(_)) else {
+    abort("expected CorruptContainer for JBIG2 halftone segment")
   }
-  // 5. JBIG2 unsupported refinement segment (type 42) guard
+  // 5. JBIG2 incomplete refinement segment (type 42) guard
   let refine_jbig2 = b"\x00\x00\x00\x00\x2a\x00\x01\x00\x00\x00\x00"
-  guard @fax.decode_jbig2(refine_jbig2) is Err(Unsupported(_)) else {
-    abort("expected Unsupported for JBIG2 refinement segment")
+  guard @fax.decode_jbig2(refine_jbig2) is Err(CorruptContainer(_)) else {
+    abort("expected CorruptContainer for JBIG2 refinement segment")
   }
   // 6. JBIG2 invalid forward segment reference guard
   let bad_ref_jbig2 = b"\x00\x00\x00\x00\x06\x20\x01\x01\x00\x00\x00\x00"

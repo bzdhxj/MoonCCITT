@@ -359,7 +359,7 @@ fn write_tiff_pages(
   }
   let fill_eol = compression == 3 && options.g3_fill_bits
   let out = Buffer()
-  out.write_bytes(b"II\x2a\x00"[:])
+  out.write_bytesview(b"II\x2a\x00"[:])
   out.write_int_le(8)
   let mut remaining = limits
   let tag_count = if compression == 3 { 11 } else { 10 }
@@ -417,7 +417,7 @@ fn write_tiff_pages(
       out.write_int_le(value)
     }
     out.write_int_le(next_ifd)
-    out.write_bytes(strip[:])
+    out.write_bytesview(strip[:])
     if pad != 0 {
       out.write_byte(b'\x00')
     }

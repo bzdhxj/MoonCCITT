@@ -62,6 +62,22 @@ def main(cli):
             assert json.loads(data)["pages"] == 2
             assert output.read_bytes() == b"P4\n8 1\n" + pixel
         run(cli, "inspect", "--input", archive, "--page", 2, expect=1)
+        jb = root / "pages.jb2"
+        def blank_page(n, black):
+            info = struct.pack(">IIIIBH", 8, 1, 0, 0, 4 if black else 0, 0)
+            return (struct.pack(">IBBBI", 2*n, 48, 0, n, 19) + info
+                    + struct.pack(">IBBBI", 2*n+1, 49, 0, n, 0))
+        jb.write_bytes(blank_page(1, False) + blank_page(2, True))
+        export = root / "pages.pbm"
+        args = ("jbig2-decode", "--input", jb, "--output", export)
+        report, _ = run(cli, *args, "--all-pages", "--json")
+        assert json.loads(report)["pages"] == 2
+        assert export.read_bytes() == b"P4\n8 1\n\x00P4\n8 1\n\xff"
+        run(cli, *args, "--page", 1, "--force")
+        assert export.read_bytes() == b"P4\n8 1\n\xff"
+        run(cli, *args, "--page", -1, "--force", expect=1)
+        run(cli, *args, "--page", 0, "--all-pages", "--force", expect=1)
+        run(cli, "inspect", "--input", jb, "--page", 2, expect=1)
         output.write_bytes(b"existing")
         _, error = run(cli, "decode", "--input", fax, "--output", output, "--json", expect=1)
         assert json.loads(error)["status"] == "error"

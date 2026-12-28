@@ -1,4 +1,5 @@
-"""Generate 24 deterministic ITU-T T.88 (JBIG2) test streams covering:
+"""Generate deterministic ITU-T T.88 (JBIG2) test streams covering:
+- Patterns, gray planes, skip, refinement, aggregation and Huffman tables
 - Generic Region templates 0..3 (with and without TPGDON, custom AT pixels)
 - Generic Region MMR (reusing MoonCCITT G4 encoding)
 - Sequential and Random-access file organization
@@ -192,7 +193,7 @@ def get_px(grid, x, y):
     return grid[y][x]
 
 
-def encode_generic_mq_into(mq, contexts, grid, template, tpgdon, at):
+def encode_generic_mq_into(mq, contexts, grid, template, tpgdon, at, skip=None):
     h = len(grid)
     w = len(grid[0])
     sltp_ctx = {0: 0x9B25, 1: 0x0795, 2: 0x00E5, 3: 0x0195}[template]
@@ -211,6 +212,8 @@ def encode_generic_mq_into(mq, contexts, grid, template, tpgdon, at):
             if ltp == 1:
                 continue
         for x in range(w):
+            if skip and skip[y][x]:
+                continue
             if template == 0:
                 cx = (
                     (get_px(grid, x + at3x, y + at3y) << 15)
@@ -571,6 +574,192 @@ def glyph_tall():
     ]
 
 
+def halftone_segments(cli, template, op, skip=False, rotated=False):
+    # Four 3x3 patterns of increasing coverage.
+    patterns = [[int(x % 3 + y < (x // 3) * 2) for x in range(12)] for y in range(3)]
+    mmr = template is None
+    t = template or 0
+    coding = 1 if mmr else t << 1
+    dictionary = struct.pack(">BBBI", coding, 3, 3, 3)
+    if mmr:
+        dictionary += mmr_encode_grid(patterns, cli)
+    else:
+        dictionary += generic_region_payload(patterns, template=t, at=[(-3, 0)])[20:]
+    cols, rows = 7, 4
+    gx, gy, ry = (-768 if skip else 0), (256 if rotated else 0), (64 if rotated else 0)
+    flags = coding | (op << 4) | (8 if skip else 0) | (128 if op in (1, 3) else 0)
+    region = struct.pack(">IIIIBBIIiiHH", 18, 12, 0, 0, 0, flags, cols, rows, gx, gy, 768, ry)
+    mask = [[skip and x == 0 for x in range(cols)] for _ in range(rows)]
+    mq = MqEncoder()
+    contexts = [0] * 65536
+    for bit in (1, 0):
+        grid = []
+        for y in range(rows):
+            row = []
+            for x in range(cols):
+                value = (x + y * 3 + t) % 4
+                row.append(0 if mask[y][x] else ((value ^ (value >> 1)) >> bit) & 1)
+            grid.append(row)
+        if mmr:
+            region += mmr_encode_grid(grid, cli)
+        else:
+            encode_generic_mq_into(mq, contexts, grid, t, False, [(3 if t < 2 else 2, -1)], mask)
+    if not mmr:
+        region += mq.flush()
+    return [(1, 16, [], 1, dictionary), (2, 23 if rotated else 22, [1], 1, region)]
+
+
+def encode_refinement(mq, ref, target, template, typical=False, dx=0):
+    contexts = [0] * 8192
+    offsets = [(0, 0), (-1, 0), (1, 0), (0, -1), (0, 1), (1, 1)]
+    if not template:
+        offsets += [(-1, -1), (1, -1), (-1, 1)]
+    for y, row in enumerate(target):
+        if typical:
+            mq.encode_bit(contexts, 16, int(y == 0))
+        for x, pixel in enumerate(row):
+            u = x - dx
+            if typical:
+                neighbors = {get_px(ref, u+i, y+j) for i in (-1, 0, 1) for j in (-1, 0, 1)}
+                if len(neighbors) == 1:
+                    assert neighbors == {pixel}
+                    continue
+            history = [get_px(target, x-1, y)] + [get_px(target, x+i, y-1) for i in (1, 0, -1)]
+            history += [get_px(ref, u+i, y+j) for i, j in offsets]
+            mq.encode_bit(contexts, sum(b << k for k, b in enumerate(history)), pixel)
+
+
+def refinement_segments(t, typical, page_ref, alternate=False):
+    grid = make_pattern_grid(13, 9, "blocks")
+    grid[3][4] = 1
+    if alternate:
+        grid[1][8] = 1
+    changed = [row[:] for row in grid]
+    changed[4][4] ^= 1
+    changed[3][5] ^= 1
+    mq = MqEncoder()
+    encode_refinement(mq, grid, changed, t, typical)
+    header = struct.pack(">IIIIBB", 13, 9, 0, 0, 4 if page_ref else 0, t | (int(typical) << 1))
+    data = header + (b"" if t else b"\xff"*4) + mq.flush()
+    return [(1, 38 if page_ref else 36, [], 1, generic_region_payload(grid)),
+            (2, 43 if typical else 42, [] if page_ref else [1], 1, data)]
+
+
+def refined_text(t, dx):
+    mq = MqEncoder()
+    dt = IntEncoder()
+    dt.encode(mq, 0)
+    dt.encode(mq, 1)
+    IntEncoder().encode(mq, 2)
+    IaidEncoder(1).encode(mq, 0)
+    for value in (1, 0, 0, dx, 0):
+        IntEncoder().encode(mq, value)
+    encode_refinement(mq, glyph_A(), glyph_H(), t, dx=dx)
+    IntEncoder().encode(mq, None)
+    header = struct.pack(">IIIIBH", 12, 8, 0, 0, 0, 0x12 | (t << 15))
+    return header + (b"" if t else b"\xff"*4) + struct.pack(">I", 1) + mq.flush()
+
+
+def aggregate_dictionary(single):
+    mq = MqEncoder()
+    dw = IntEncoder()
+    IntEncoder().encode(mq, 5)
+    dw.encode(mq, 5 if single else 11)
+    IntEncoder().encode(mq, 1 if single else 2)
+    ids = IaidEncoder(2)
+    if single:
+        ids.encode(mq, 0)
+        IntEncoder().encode(mq, 0)
+        IntEncoder().encode(mq, 0)
+        encode_refinement(mq, glyph_A(), glyph_H(), 0)
+    else:
+        dt, ds, ri = IntEncoder(), IntEncoder(), IntEncoder()
+        dt.encode(mq, 0)
+        dt.encode(mq, 0)
+        IntEncoder().encode(mq, 0)
+        ids.encode(mq, 0)
+        ri.encode(mq, 0)
+        ds.encode(mq, 2)
+        ids.encode(mq, 1)
+        ri.encode(mq, 0)
+        ds.encode(mq, None)
+    dw.encode(mq, None)
+    ex = IntEncoder()
+    ex.encode(mq, 2)
+    ex.encode(mq, 1)
+    return bytes.fromhex("0802 02ff ffffffff") + struct.pack(">II", 1, 1) + mq.flush()
+
+
+def pack_bits(bits):
+    bits += "0" * (-len(bits) % 8)
+    return bytes(int(bits[i:i+8], 2) for i in range(0, len(bits), 8))
+
+
+def huffman_dictionary(cli, mmr=False, custom=False):
+    # B.4 height 5, B.2 widths 5 and 5, OOB, B.1 BMSIZE.
+    grid = [a+h for a, h in zip(glyph_A(), glyph_H())]
+    bitmap = mmr_encode_grid(grid, cli) if mmr else grid_to_pbm(grid).split(b"\n", 2)[2]
+    size = len(bitmap) if mmr else 0
+    size_code = f"0{size:04b}" if size < 16 else f"10{size-16:08b}"
+    prefix = pack_bits("1110001" + "1110010" + "0" + "111111" + size_code)
+    return struct.pack(">HII", 65 if custom else 1, 2, 2) + prefix + bitmap + pack_bits("00000" + "00010")
+
+
+def huffman_text(refine=False, alternate=False):
+    # RUNCODE1 for two one-bit symbol IDs. DT=1 twice, FS=1.
+    header = struct.pack(">IIIIBHHI", 16, 7, 0, 0, 0, 0x8013 if refine else 0x11, 0x25 if alternate else 0, 1 if refine else 2)
+    lengths = pack_bits("00000001" + "0000"*33 + "00")
+    bits = "00" + "000000001" + "0"
+    if alternate:
+        # B.13 DT=1 twice, B.7 FS=2, ID=1, B.9 DS=1, ID=0, OOB.
+        return header + lengths + pack_bits("00" + "101100010" + "1" + "0110" + "0" + "00")
+    if refine:
+        mq = MqEncoder()
+        encode_refinement(mq, glyph_A(), glyph_H(), 1)
+        bitmap = mq.flush()
+        return header + lengths + pack_bits(bits + "10000" + f"0{len(bitmap):04b}") + bitmap + pack_bits("01")
+    return header + lengths + pack_bits(bits + "11010" + "1" + "01")
+
+
+def advanced_cases(add_case, cli):
+    def page(name, w, h, segments, random=False):
+        parts = [(0, 48, [], 1, page_info_payload(w, h)), *segments, (8, 49, [], 1, b"")]
+        add_case(name, name[3:].replace("_", " "), build_file(parts, random_access=random))
+
+    for index, (t, op, skip, rotated) in enumerate([
+        (None, 0, False, False), (0, 4, False, False), (1, 2, False, True),
+        (2, 0, False, False), (3, 4, False, False), (0, 0, True, False),
+    ], 25):
+        label = "mmr" if t is None else f"mq_t{t}"
+        suffix = "_skip" if skip else "_rotated" if rotated else ""
+        page(f"{index}_halftone_{label}{suffix}", 18, 12, halftone_segments(cli, t, op, skip, rotated))
+    for i, (t, typical, current) in enumerate([
+        (0, False, False), (1, False, False), (0, True, False), (1, True, False), (1, False, True)
+    ], 31):
+        label = "_tpgron" if typical else "_page" if current else ""
+        page(f"{i}_refinement_t{t}{label}", 13, 9, refinement_segments(t, typical, True, alternate=current))
+    symbols = symbol_dict_payload([glyph_A(), glyph_H()])
+    for i, (t, dx) in enumerate([(0, 0), (1, 0), (1, 1)], 36):
+        page(f"{i}_text_refine_t{t}_dx{dx}", 12, 8, [
+            (1, 0, [], 1, symbols), (2, 6, [1], 1, refined_text(t, dx))])
+    for i, single in enumerate([True, False], 39):
+        text = text_region_payload(15, 7, 1, [(1, [(1, 0, 0)])], sym_dims=[(5 if single else 11, 5)])
+        page(f"{i}_symbol_" + ("refine" if single else "aggregate"), 15, 7, [
+            (1, 0, [], 1, symbols), (2, 0, [1], 1, aggregate_dictionary(single)), (3, 6, [2], 1, text)])
+    for i, (mmr, alternate) in enumerate([(False, False), (True, False), (False, True)], 41):
+        label = "mmr" if mmr else "alternate" if alternate else "raw"
+        page(f"{i}_huffman_{label}", 16, 7, [
+            (1, 0, [], 1, huffman_dictionary(cli, mmr)), (2, 6, [1], 1, huffman_text(alternate=alternate))], random=mmr)
+    # B.2 example encoding of Table B.1, selected as SDHUFFBMSIZE.
+    table = bytes.fromhex("42 00000000 00010110 49238180")
+    page("44_huffman_custom_bmsize", 16, 7, [
+        (1, 53, [], 1, table), (2, 0, [1], 1, huffman_dictionary(cli, True, True)), (3, 6, [2], 1, huffman_text())])
+    shared = build_file([(0, 0, [], 0, huffman_dictionary(cli))], embedded=True)
+    embedded = build_file([(1, 48, [], 1, page_info_payload(16, 7)),
+                           (2, 6, [0], 1, huffman_text()), (3, 49, [], 1, b"")], embedded=True)
+    add_case("45_pdf_huffman_globals", "PDF Huffman dictionary in JBIG2Globals", embedded, shared)
+
+
 def main():
     CORPUS_DIR.mkdir(parents=True, exist_ok=True)
     cli_bin = ROOT / "_build" / "native" / "release" / "build" / "cmd" / "moonccitt" / "moonccitt.exe"
@@ -834,6 +1023,7 @@ def main():
     ], embedded=True)
     add_case("24_pdf_embed_mixed_xor_mmr", "PDF JBIG2Globals + XOR Text Region + MMR Generic Region", page24, glob21)
 
+    advanced_cases(add_case, cli_bin)
     (CORPUS_DIR / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     print(f"Generated {len(manifest)} JBIG2 test streams in {CORPUS_DIR}")
 

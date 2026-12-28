@@ -148,5 +148,133 @@
     "sha256": "7c3213afe1991493cee6d27ce337193e20321e0e9d4e9b70e735a77b9dbc58b0",
     "globals": "24_pdf_embed_mixed_xor_mmr.globals",
     "globals_sha256": "d05be8ad458912576352132386ae84873694c8c330d3da116aeb93fea8812f02"
+  },
+  {
+    "name": "25_halftone_mmr",
+    "description": "halftone mmr",
+    "file": "25_halftone_mmr.jb2",
+    "sha256": "554ae3ec3c2162770595b752fa9be6da81135ee978a980504880ee0a8ce6ec48"
+  },
+  {
+    "name": "26_halftone_mq_t0",
+    "description": "halftone mq t0",
+    "file": "26_halftone_mq_t0.jb2",
+    "sha256": "f2136718696773c50c49aaf355242fe91bd0ebe45de9fc7b85014ab8c8a421c9"
+  },
+  {
+    "name": "27_halftone_mq_t1_rotated",
+    "description": "halftone mq t1 rotated",
+    "file": "27_halftone_mq_t1_rotated.jb2",
+    "sha256": "ceb803d1cdd5e8013a2b7130677e9356a814c75d15b37f3a109e04500718b2ae"
+  },
+  {
+    "name": "28_halftone_mq_t2",
+    "description": "halftone mq t2",
+    "file": "28_halftone_mq_t2.jb2",
+    "sha256": "d8d890be5354a8e7f44f6f8fd7b7f6dd874725044fbc293b52543986c10415be"
+  },
+  {
+    "name": "29_halftone_mq_t3",
+    "description": "halftone mq t3",
+    "file": "29_halftone_mq_t3.jb2",
+    "sha256": "51a3649e281967d738101fc4bf4240a463a095fb5c00cacbaa7692ed57bb5f46"
+  },
+  {
+    "name": "30_halftone_mq_t0_skip",
+    "description": "halftone mq t0 skip",
+    "file": "30_halftone_mq_t0_skip.jb2",
+    "sha256": "1ff2ada35e7ef619954146051cc15e5a7d42a40c4f1f238e2df4afa96c599cc2"
+  },
+  {
+    "name": "31_refinement_t0",
+    "description": "refinement t0",
+    "file": "31_refinement_t0.jb2",
+    "sha256": "21b839f43bdcaf8fedc9175c55bc6a88cb7ffb5b2090ee286cbbc4aa2aead3c8"
+  },
+  {
+    "name": "32_refinement_t1",
+    "description": "refinement t1",
+    "file": "32_refinement_t1.jb2",
+    "sha256": "369fcdccd378cec4d8918e3deb5e64b334ece4b9559cc5902406f53363c2c83e"
+  },
+  {
+    "name": "33_refinement_t0_tpgron",
+    "description": "refinement t0 tpgron",
+    "file": "33_refinement_t0_tpgron.jb2",
+    "sha256": "a2e1ea05675ca01d072b35c5f3bccb9a96b6d2fba85ac28ae368dc0cd802fff6"
+  },
+  {
+    "name": "34_refinement_t1_tpgron",
+    "description": "refinement t1 tpgron",
+    "file": "34_refinement_t1_tpgron.jb2",
+    "sha256": "65401ed5debd30cc8ffd0e80ef7e597a47ece3e503eb967c49354e9575a03726"
+  },
+  {
+    "name": "35_refinement_t1_page",
+    "description": "refinement t1 page",
+    "file": "35_refinement_t1_page.jb2",
+    "sha256": "b5f569d0273e4e6ba3a57bec2a3fe5b73bb29d96fee85833dee392a8dc410b36"
+  },
+  {
+    "name": "36_text_refine_t0_dx0",
+    "description": "text refine t0 dx0",
+    "file": "36_text_refine_t0_dx0.jb2",
+    "sha256": "e429596d96fdb96312d7e38fbe7dd850c04c1c515c380cd68c8ebcd20bd3d4c5"
+  },
+  {
+    "name": "37_text_refine_t1_dx0",
+    "description": "text refine t1 dx0",
+    "file": "37_text_refine_t1_dx0.jb2",
+    "sha256": "b56c920ca967793b361f17c77af976d73b70828a149131ce7eac5128d05e604a"
+  },
+  {
+    "name": "38_text_refine_t1_dx1",
+    "description": "text refine t1 dx1",
+    "file": "38_text_refine_t1_dx1.jb2",
+    "sha256": "a7c1fb81c021edbb5268b6262248608345ce39094b4f5971367c1627c17ad29a"
+  },
+  {
+    "name": "39_symbol_refine",
+    "description": "symbol refine",
+    "file": "39_symbol_refine.jb2",
+    "sha256": "baae13259702510667053f2ad5333ecdda54fb96581e5e488eaa8aff8ea70ca5"
+  },
+  {
+    "name": "40_symbol_aggregate",
+    "description": "symbol aggregate",
+    "file": "40_symbol_aggregate.jb2",
+    "sha256": "cfa64c6f488f86094b2017542d407c0bbde38d66afdb1e2727d902bed991a6f7"
+  },
+  {
+    "name": "41_huffman_raw",
+    "description": "huffman raw",
+    "file": "41_huffman_raw.jb2",
+    "sha256": "11a48df340bf83891ec943848a7aed9f7db3147fe3e839ce07d8060dab29643a"
+  },
+  {
+    "name": "42_huffman_mmr",
+    "description": "huffman mmr",
+    "file": "42_huffman_mmr.jb2",
+    "sha256": "aa24747ce7d2f43dcba8f9ec786009f4269a34f0a607bd8a9631849b8d468948"
+  },
+  {
+    "name": "43_huffman_alternate",
+    "description": "huffman alternate",
+    "file": "43_huffman_alternate.jb2",
+    "sha256": "81d188218f572b3b1d74c1c69fbf0fe3ac7ec811df8ea115ebe61f3c9708550c"
+  },
+  {
+    "name": "44_huffman_custom_bmsize",
+    "description": "huffman custom bmsize",
+    "file": "44_huffman_custom_bmsize.jb2",
+    "sha256": "9bc3cfae61a4b8fbe3ae7725329723acd107d907f6a308d91effd5efc0910a1e"
+  },
+  {
+    "name": "45_pdf_huffman_globals",
+    "description": "PDF Huffman dictionary in JBIG2Globals",
+    "file": "45_pdf_huffman_globals.jb2",
+    "sha256": "6a74629c93b93d22f34592be5b1fb7f9fb94ffbb3e637d5405a22b252b2feebd",
+    "globals": "45_pdf_huffman_globals.globals",
+    "globals_sha256": "521915ebcc190a260c9dde91363aca09018d1f3d9f7eb843df9b78a56c82c7b4"
   }
 ]
