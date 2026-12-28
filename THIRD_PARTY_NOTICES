@@ -24,12 +24,20 @@ PDF SHA-256 79180b3f14d4a72ba9709f4a5a82355b85050daa681e05218f135b731b06274d
 Each page was rendered with Poppler pdftoppm 26.11.0 and -mono -r 144.
 The fixed rendered PBM inputs and their SHA-256 hashes are in tests/corpus.
 
-The 24 JBIG2 test streams in tests/corpus/jbig2 are deterministically generated
+The 45 JBIG2 test streams in tests/corpus/jbig2 are deterministically generated
 conformance streams under Apache-2.0 (see tests/generate_jbig2_corpus.py and
 tests/corpus/jbig2/manifest.json).
 
 External differential tests use libtiff 4.7.0 (libtiff license) and Artifex
-jbig2dec (GPL-3.0 / AGPL-3.0 via standalone CLI or PyMuPDF 1.28.2). None of
+jbig2dec 0.20 (AGPL-3.0-or-later, standalone CLI). None of
 their source code or binaries are included in this repository.
 https://gitlab.com/libtiff/libtiff/-/blob/v4.7.0/LICENSE.md
 https://jbig2dec.com/
+
+The optional tests/jbig2_pdfium.py comparison uses pypdfium2, PDFium
+and Pillow. These are external test tools. The seven inputs are generated
+by this project. The three-page Annex H example used for a separate
+comparison is obtained from the jbig2dec 0.20 distribution.
+https://github.com/pypdfium2-team/pypdfium2
+https://pdfium.googlesource.com/pdfium/+/refs/heads/main/LICENSE
+https://github.com/python-pillow/Pillow/blob/main/LICENSE

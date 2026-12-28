@@ -13,14 +13,14 @@ MoonCCITT is a pure MoonBit bilevel document image codec supporting **CCITT Grou
 | Bare CCITT Group 4 MMR | Two-dimensional rows and EOFB | Two-dimensional rows with optional EOFB |
 | Classic bilevel TIFF | Single-page (`decode_tiff_bilevel`), multi-page (`decode_tiff_pages`), or streaming (`visit_tiff_pages`), single strip per page, Compression 2/3/4, little- or big-endian IFD | Single-page (`encode_tiff_bilevel` / `encode_tiff_g4`), multi-page (`encode_tiff_pages`), or iterator (`encode_tiff_iter`), Compression 2/3/4, little-endian IFD |
 | Netpbm P4 | Single raw bitmap, including header comments and CRLF separators | Single raw bitmap with canonical row padding |
-| JBIG2 (ISO/IEC 14492) | Sequential/Random-access files & PDF embedded (`JBIG2Globals`): MQ arithmetic coder, Generic Region (templates 0–3, TPGDON, MMR), Symbol Dictionary & Text Region | Decoding only (encoding is explicitly out of scope) |
+| JBIG2 (ISO/IEC 14492) | Sequential/Random-access files & PDF embedded (`JBIG2Globals`): multi-page MQ/MMR, generic and halftone regions, refinement, symbol aggregation, standard and custom Huffman tables | Decoding only (encoding is explicitly out of scope) |
 | PDF filter adapters | Direct `/DecodeParms` mapping via `PdfCcittParams` (`decode_pdf_ccitt`) and `PdfJbig2Params` (`decode_pdf_jbig2`) | — |
 
 Both fax bit orders and both bilevel polarities are supported. The in-memory bitmap always uses the high bit for the leftmost pixel and `1` for black.
 
 For large archives, `visit_tiff_pages` decodes one page at a time from the input bytes. A visitor can stop before the next IFD. `encode_tiff_iter` consumes a page iterator and accumulates the encoded TIFF in memory. Both use cumulative limits across pages.
 
-**Explicitly out of scope**: color/grayscale compression, multi-strip/tiled TIFF, BigTIFF, CCITT uncompressed extensions, damaged-row recovery, full PDF object-tree parsing, JBIG2 encoding, and JBIG2 pattern/halftone/refinement/Huffman segments (all return structured `Unsupported` errors).
+**Explicitly out of scope**: color/grayscale compression, multi-strip/tiled TIFF, BigTIFF, CCITT uncompressed extensions, damaged-row recovery, full PDF object-tree parsing and JBIG2 encoding. See the [segment matrix](docs/FORMAT.md).
 
 ## Build and run
 
@@ -39,11 +39,13 @@ moon run --target native cmd/moonccitt -- --help
 | `encode` | Write bare CCITT or a compressed TIFF from P4, supported TIFF or raw input | `--input FILE --output FILE` |
 | `decode` | Write a canonical P4 bitmap (supports `--page N` for multi-page TIFF) | `--input FILE --output FILE` |
 | `inspect` | Decode and report dimensions and supported container metadata (TIFF/PBM/JBIG2/raw) | `--input FILE` |
-| `jbig2-decode` | Decode standalone or embedded (`--globals FILE`) JBIG2 to P4 PBM | `--input FILE --output FILE` |
+| `jbig2-decode` | Decode standalone or embedded (`--globals FILE`) JBIG2 to P4 PBM | `--input FILE --output FILE [--page N \| --all-pages]` |
 | `verify` | Encode and round-trip decode an input image to verify pixel-exact identity | `--input FILE` |
 | `bench` | Batch benchmark encode/decode throughput on a file or directory | `--input FILE_OR_DIR` |
 
 ### Reproduce a PDF-to-archive conversion
+
+Use `decode_jbig2_pages(data, globals~, limits~)` to get an array of pages. The CLI selects zero-based page `N` with `--page N`. Use `--all-pages` to write all pages to one P4 sequence. Each image starts with its own header.
 
 Run these commands from the repository root in Bash. The inputs are an embedded JBIG2 page and its separate PDF global dictionary. The final command checks that the G4 archive decodes to exactly the same P4 bytes.
 
@@ -67,7 +69,7 @@ The module path is `bzdhxj/MoonCCITT`. Its core APIs operate on `Bytes` and retu
 ```moonbit
 // moon.mod
 import {
-  "bzdhxj/MoonCCITT@0.2.1",
+  "bzdhxj/MoonCCITT@0.3.0",
 }
 ```
 
@@ -100,6 +102,9 @@ For external inputs, match `Ok(image)` or `Err(error)`. Each operation defaults 
 | `libtiff_interop` | Exercises a real scanned page in both directions using libtiff 4.7.0. |
 | `jbig2_pdf_embed` | Decodes an embedded PDF `/JBIG2Decode` stream with `JBIG2Globals`. |
 | `jbig2_symbol_text` | Decodes a standalone JBIG2 file with Symbol Dictionary and Text Region. |
+| `jbig2_halftone_page` | Projects a skipped grid and combines gray planes into patterns. |
+| `jbig2_refinement_text` | Refines a glyph with a horizontal offset. |
+| `jbig2_huffman_stream` | Uses a custom Huffman table to read a collective bitmap. |
 | `multipage_tiff_archive` | Packs and unpacks a 3-page mixed-size G4 TIFF archive. |
 | `wasm_gc_core` | Exercises CCITT, multi-page TIFF, PDF adapters and JBIG2 on `wasm-gc`. |
 | `fuzz_regression_harness` | Exercises adversarial guards across CCITT, cyclic TIFF IFDs and JBIG2 segments. |
@@ -118,7 +123,7 @@ python tests/libtiff_interop.py _build/native/release/build/cmd/moonccitt/mooncc
 python tests/jbig2_interop.py _build/native/release/build/cmd/moonccitt/moonccitt.exe --report _build/jbig2-interop.csv
 ```
 
-The suite includes **183 tests** per backend (177 source tests plus 6 executable doc tests in `README.mbt.md`, with **74 tests** in the two malformed-input and boundary suites) and builds with zero warnings. CI runs all three backends on Windows and Ubuntu. The independent consumer example imports the local module in a temporary MoonBit workspace.
+The suite includes **265 tests** per backend (259 source tests plus 6 executable doc tests in `README.mbt.md`, with **107 tests** in the three malformed-input and boundary suites) and builds with zero warnings. CI runs all three backends on Windows and Ubuntu. The independent consumer example imports the local module in a temporary MoonBit workspace.
 
 ## Interoperability
 
@@ -127,9 +132,9 @@ The reference tools run in a separate Debian job. Every comparison checks the di
 | Reference | Fixed inputs | Comparisons | Size or pixel differences | Decode failures |
 | --- | --- | ---: | ---: | ---: |
 | libtiff 4.7.0 | 16 government scans, MH/MR/MMR, both directions | 96 | 0 | 0 |
-| jbig2dec 0.20 | 24 deterministic JBIG2 streams, including three with external globals | 24 | 0 | 0 |
+| jbig2dec 0.20 | 45 deterministic JBIG2 streams, including four with external globals | 45 | 0 | 0 |
 
-The 24 JBIG2 streams are generated in this repository. They cover MQ templates 0–3, adaptive pixels, typical prediction, MMR, striped pages, random-access files, chained symbol dictionaries, text positioning and PDF embedding. CI regenerates the corpus and checks that its bytes match Git before comparing the decoded output against both jbig2dec and the stored pixel hashes. The local harness can also use PyMuPDF when the command-line reference is unavailable.
+The 45 JBIG2 streams are generated in this repository. They cover MQ templates 0–3, adaptive pixels, typical prediction, MMR, striped pages, random-access files, chained symbol dictionaries, text positioning, halftone skip masks, refinement, aggregation, Huffman tables and PDF embedding. See [interoperability results and additional cases](docs/INTEROP.md) and [timings](docs/BENCHMARKS.md). CI regenerates the corpus and checks that its bytes match Git before comparing the decoded output against both jbig2dec and the stored pixel hashes. The local harness can also use PyMuPDF when the command-line reference is unavailable.
 
 [Scan checksums](tests/corpus/SHA256SUMS) · [CCITT results](tests/corpus/libtiff-4.7.0.csv) · [JBIG2 checksums](tests/corpus/jbig2/manifest.json) · [JBIG2 results](tests/corpus/jbig2-interop.csv) · [Provenance and licenses](THIRD_PARTY_NOTICES)
 
