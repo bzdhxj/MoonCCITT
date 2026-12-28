@@ -257,34 +257,34 @@ test "reject JBIG2 stream with no page information" {
 }
 
 ///|
-test "reject unsupported JBIG2 pattern dictionary segment" {
+test "reject incomplete JBIG2 pattern dictionary segment" {
   let stream = b"\x00\x00\x00\x00\x10\x00\x01\x00\x00\x00\x00"
-  assert_true(@MoonCCITT.decode_jbig2(stream) is Err(Unsupported(_)))
+  assert_true(@MoonCCITT.decode_jbig2(stream) is Err(CorruptContainer(_)))
 }
 
 ///|
-test "reject unsupported JBIG2 halftone region segment" {
+test "reject incomplete JBIG2 halftone region segment" {
   let stream = b"\x00\x00\x00\x00\x16\x00\x01\x00\x00\x00\x00"
-  assert_true(@MoonCCITT.decode_jbig2(stream) is Err(Unsupported(_)))
+  assert_true(@MoonCCITT.decode_jbig2(stream) is Err(CorruptContainer(_)))
 }
 
 ///|
-test "reject unsupported JBIG2 generic refinement region segment" {
+test "reject incomplete JBIG2 generic refinement region segment" {
   let stream = b"\x00\x00\x00\x00\x2a\x00\x01\x00\x00\x00\x00"
-  assert_true(@MoonCCITT.decode_jbig2(stream) is Err(Unsupported(_)))
+  assert_true(@MoonCCITT.decode_jbig2(stream) is Err(CorruptContainer(_)))
 }
 
 ///|
-test "reject unsupported JBIG2 Huffman symbol dictionary" {
+test "reject incomplete JBIG2 Huffman symbol dictionary" {
   // SDHUFF = 1 (flags = 0x0001)
   let stream = b"\x00\x00\x00\x00\x00\x00\x01\x00\x00\x00\x0a\x00\x01\x00\x00\x00\x00\x00\x00\x00\x00"
-  assert_true(@MoonCCITT.decode_jbig2(stream) is Err(Unsupported(_)))
+  assert_true(@MoonCCITT.decode_jbig2(stream) is Err(CorruptContainer(_)))
 }
 
 ///|
-test "reject unsupported JBIG2 Huffman text region" {
+test "reject incomplete JBIG2 Huffman text region" {
   let stream = b"\x00\x00\x00\x00\x30\x00\x01\x00\x00\x00\x13\x00\x00\x00\x08\x00\x00\x00\x08\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01\x06\x00\x01\x00\x00\x00\x17\x00\x00\x00\x08\x00\x00\x00\x08\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01\x00\x00\x00\x00"
-  assert_true(@MoonCCITT.decode_jbig2(stream) is Err(Unsupported(_)))
+  assert_true(@MoonCCITT.decode_jbig2(stream) is Err(CorruptContainer(_)))
 }
 
 ///|

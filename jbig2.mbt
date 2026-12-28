@@ -135,19 +135,34 @@ fn Jbig2Budget::charge_pixels(
 
 ///|
 priv struct Jbig2DecoderState {
+  contexts : Map[Int64, BitmapContexts]
+  tables : Map[Int64, Jbig2Huffman]
+  patterns : Map[Int64, Array[Jbig2Bitmap]]
+  regions : Map[Int64, (Jbig2Bitmap, Int32, Int32, Int32)]
   symbols : Map[Int64, Array[Jbig2Bitmap]]
-  seen : Map[Int64, Bool]
+  seen : Map[Int64, Int64]
   budget : Jbig2Budget
   mut page_number : Int64
   mut page : Jbig2Bitmap?
   mut page_unknown_height : Bool
   mut page_default_pixel : Int32
-  mut page_ended : Bool
+  pages : Array[BitImage]
+  mut output_pixels : Int64
+  mut output_bytes : Int64
+  mut declared_pages : Int64?
+  first_only : Bool
 }
 
 ///|
-fn Jbig2DecoderState::new(limits : Limits) -> Jbig2DecoderState {
+fn Jbig2DecoderState::new(
+  limits : Limits,
+  first_only : Bool,
+) -> Jbig2DecoderState {
   {
+    contexts: Map([]),
+    tables: Map([]),
+    patterns: Map([]),
+    regions: Map([]),
     symbols: Map([]),
     seen: Map([]),
     budget: {
@@ -161,8 +176,43 @@ fn Jbig2DecoderState::new(limits : Limits) -> Jbig2DecoderState {
     page: None,
     page_unknown_height: false,
     page_default_pixel: 0,
-    page_ended: false,
+    pages: [],
+    output_pixels: 0L,
+    output_bytes: 0L,
+    declared_pages: None,
+    first_only,
   }
+}
+
+///|
+fn Jbig2DecoderState::check_page_size(
+  self : Jbig2DecoderState,
+  width : Int32,
+  height : Int32,
+  limits : Limits,
+) -> Unit raise CodecError {
+  let stride = checked_stride(width, height, limits)
+  if width.to_int64() * height.to_int64() >
+    limits.max_pixels - self.output_pixels ||
+    stride.to_int64() * height.to_int64() >
+    limits.max_output_bytes.to_int64() - self.output_bytes {
+    raise LimitExceeded("JBIG2 cumulative page size")
+  }
+}
+
+///|
+fn Jbig2DecoderState::finish_page(
+  self : Jbig2DecoderState,
+  limits : Limits,
+) -> Unit raise CodecError {
+  guard self.page is Some(canvas) else {
+    raise CorruptContainer("missing JBIG2 page")
+  }
+  let image = canvas.to_bitimage(limits)
+  self.pages.push(image)
+  self.output_pixels += image.width.to_int64() * image.height.to_int64()
+  self.output_bytes += image.data.length().to_int64()
+  self.page = None
 }
 
 ///|
@@ -177,6 +227,7 @@ fn Jbig2DecoderState::ensure_page_height(
   match self.page {
     Some(p) =>
       if needed_height > p.height {
+        self.check_page_size(p.width, needed_height, limits)
         self.budget.charge_pixels(p.width.to_int64() * p.height.to_int64())
         self.page = Some(
           p.resize_height(needed_height, self.page_default_pixel, limits),
@@ -190,9 +241,16 @@ fn Jbig2DecoderState::ensure_page_height(
 fn Jbig2DecoderState::import_symbols(
   self : Jbig2DecoderState,
   header : Jbig2SegmentHeader,
-) -> Array[Jbig2Bitmap] raise CodecError {
+) -> (Array[Jbig2Bitmap], Array[Jbig2Huffman], Int64?) raise CodecError {
   let imported = []
+  let custom = []
+  let mut previous = None
   for reference in header.referred {
+    if self.tables.get(reference) is Some(table) {
+      custom.push(table)
+      continue
+    }
+    previous = Some(reference)
     guard self.symbols.get(reference) is Some(dict) else {
       raise CorruptContainer("missing JBIG2 symbol dictionary")
     }
@@ -203,7 +261,7 @@ fn Jbig2DecoderState::import_symbols(
       imported.push(symbol)
     }
   }
-  imported
+  (imported, custom, previous)
 }
 
 ///|
@@ -220,41 +278,60 @@ fn Jbig2DecoderState::process_segment(
   if self.seen.length() >= 65536 {
     raise LimitExceeded("JBIG2 segment count")
   }
-  self.seen[header.number] = true
+  self.seen[header.number] = header.page_association
+  for id in header.referred {
+    guard self.seen.get(id) is Some(owner) &&
+      (owner == 0L || owner == header.page_association) else {
+      raise CorruptContainer("missing or cross-page JBIG2 segment reference")
+    }
+  }
   if globals && header.page_association != 0L {
     raise CorruptContainer("page segment in JBIG2Globals")
   }
   if header.page_association != 0L &&
-    self.page_number != 0L &&
+    self.page is Some(_) &&
     header.page_association != self.page_number {
     raise CorruptContainer("inconsistent JBIG2 page association")
   }
   match header.seg_type {
-    0 => {
-      let imported = self.import_symbols(header)
-      self.symbols[header.number] = decode_jbig2_symbol_dictionary(
+    0 =>
+      self.symbols[header.number] = self.decode_dictionary(
+        header, payload, limits,
+      )
+    16 => {
+      if !header.referred.is_empty() {
+        raise CorruptContainer("unexpected pattern dictionary reference")
+      }
+      self.patterns[header.number] = decode_patterns(
         payload,
         self.budget,
-        imported,
         limits,
       )
     }
-    4 | 6 | 7 | 36 | 38 | 39 => {
-      let intermediate = header.seg_type == 4 || header.seg_type == 36
+    4 | 6 | 7 | 20 | 22 | 23 | 36 | 38 | 39 | 40 | 42 | 43 => {
+      let intermediate = (header.seg_type & 3) == 0
       if !intermediate && (self.page is None || header.page_association == 0L) {
         raise CorruptContainer("JBIG2 region without page information")
       }
       let (region, x, y, op) = if header.seg_type <= 7 {
-        let symbols = self.import_symbols(header)
-        decode_jbig2_text_region(payload, self.budget, symbols, limits)
+        let (symbols, custom, _) = self.import_symbols(header)
+        decode_jbig2_text_region(payload, self.budget, symbols, custom, limits)
+      } else if header.seg_type < 36 {
+        guard header.referred is [id] && self.patterns.get(id) is Some(patterns) else {
+          raise CorruptContainer("expected one pattern dictionary")
+        }
+        decode_halftone(payload, patterns, self.budget, limits)
+      } else if header.seg_type >= 40 {
+        self.decode_refinement(header, payload, limits)
       } else {
         if !header.referred.is_empty() {
           raise CorruptContainer("unexpected JBIG2 generic region references")
         }
         decode_jbig2_generic_region(payload, self.budget, limits)
       }
-      // Only refinement segments could later consume an intermediate bitmap.
       if intermediate {
+        self.budget.reserve_bitmap(region.width, region.height)
+        self.regions[header.number] = (region, x, y, op)
         self.budget.charge_pixels(
           region.width.to_int64() * region.height.to_int64(),
         )
@@ -270,7 +347,7 @@ fn Jbig2DecoderState::process_segment(
       }
     }
     48 => {
-      if self.page is Some(_) || header.page_association == 0L {
+      if self.page is Some(_) || header.page_association <= self.page_number {
         raise CorruptContainer("invalid JBIG2 page information association")
       }
       self.page_number = header.page_association
@@ -294,6 +371,7 @@ fn Jbig2DecoderState::process_segment(
         raise LimitExceeded("JBIG2 page height")
       }
       let init_h = if unknown_h { 0 } else { height.to_int() }
+      self.check_page_size(width.to_int(), init_h, limits)
       let canvas = Jbig2Bitmap::new(
         width.to_int(),
         init_h,
@@ -306,7 +384,6 @@ fn Jbig2DecoderState::process_segment(
       }
       self.page_unknown_height = unknown_h
       self.page_default_pixel = default_pixel
-      self.page_ended = false
     }
     49 => {
       if self.page is None ||
@@ -314,7 +391,7 @@ fn Jbig2DecoderState::process_segment(
         !payload.is_empty() {
         raise CorruptContainer("invalid JBIG2 end of page")
       }
-      self.page_ended = true
+      self.finish_page(limits)
     }
     50 => {
       // End of Stripe
@@ -332,16 +409,12 @@ fn Jbig2DecoderState::process_segment(
     }
     51 => () // End of File
     52 => () // Profiles (metadata)
-    16 => raise Unsupported("JBIG2 pattern dictionary segment (type 16)")
-    20 | 22 | 23 =>
-      raise Unsupported(
-        "JBIG2 halftone region segment (type \{header.seg_type})",
-      )
-    40 | 42 | 43 =>
-      raise Unsupported(
-        "JBIG2 generic refinement region segment (type \{header.seg_type})",
-      )
-    53 => raise Unsupported("JBIG2 custom Huffman tables segment (type 53)")
+    53 => {
+      if !header.referred.is_empty() {
+        raise CorruptContainer("unexpected Huffman table references")
+      }
+      self.tables[header.number] = custom_huffman(payload, self.budget, limits)
+    }
     _ => raise Unsupported("JBIG2 segment type \{header.seg_type}")
   }
 }
@@ -413,6 +486,7 @@ fn parse_jbig2_stream(
       if data.length() < 13 {
         raise CorruptContainer("truncated JBIG2 page count")
       }
+      state.declared_pages = Some(jbig2_u32_be(data, 9))
       cursor = 13
     }
   }
@@ -453,7 +527,7 @@ fn parse_jbig2_stream(
       let payload = data[cursor:end.to_int()].to_owned()
       cursor = end.to_int()
       state.process_segment(header, payload, limits, !allow_file_header)
-      if state.page_ended {
+      if state.first_only && !state.pages.is_empty() {
         break
       }
     }
@@ -483,7 +557,7 @@ fn parse_jbig2_stream(
         slice
       }
       state.process_segment(header, payload, limits, !allow_file_header)
-      if state.page_ended {
+      if state.first_only && !state.pages.is_empty() {
         break
       }
     }
@@ -495,7 +569,8 @@ fn read_jbig2(
   data : Bytes,
   globals : Bytes,
   limits : Limits,
-) -> BitImage raise CodecError {
+  first_only : Bool,
+) -> Array[BitImage] raise CodecError {
   if data.is_empty() {
     raise CorruptContainer("empty JBIG2 stream")
   }
@@ -503,15 +578,23 @@ fn read_jbig2(
     limits.max_input_bytes.to_int64() {
     raise LimitExceeded("input bytes")
   }
-  let state = Jbig2DecoderState::new(limits)
+  let state = Jbig2DecoderState::new(limits, first_only)
   if !globals.is_empty() {
     parse_jbig2_stream(state, globals, limits, false)
   }
   parse_jbig2_stream(state, data, limits, true)
-  match state.page {
-    Some(p) => p.to_bitimage(limits)
-    None => raise CorruptContainer("JBIG2 stream contains no page")
+  if state.page is Some(_) {
+    state.finish_page(limits)
   }
+  if state.pages.is_empty() {
+    raise CorruptContainer("JBIG2 stream contains no page")
+  }
+  if !first_only &&
+    state.declared_pages is Some(n) &&
+    n != state.pages.length().to_int64() {
+    raise CorruptContainer("JBIG2 page count mismatch")
+  }
+  state.pages
 }
 
 ///|
@@ -522,7 +605,20 @@ pub fn decode_jbig2(
   globals~ : Bytes = b"",
   limits~ : Limits = Limits::default(),
 ) -> Result[BitImage, CodecError] {
-  Ok(read_jbig2(data, globals, limits)) catch {
+  Ok(read_jbig2(data, globals, limits, true)[0]) catch {
+    error => Err(error)
+  }
+}
+
+///|
+/// Decode all pages in order. Page pixels, packed bytes and coding steps
+/// are limited cumulatively across the file and its optional PDF globals.
+pub fn decode_jbig2_pages(
+  data : Bytes,
+  globals~ : Bytes = b"",
+  limits~ : Limits = Limits::default(),
+) -> Result[Array[BitImage], CodecError] {
+  Ok(read_jbig2(data, globals, limits, false)) catch {
     error => Err(error)
   }
 }

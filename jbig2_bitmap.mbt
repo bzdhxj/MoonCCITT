@@ -185,3 +185,101 @@ fn Jbig2Bitmap::to_bitimage(
     data: Bytes::from_array(self.data[:]),
   }
 }
+
+///|
+fn Jbig2Budget::reserve_bitmap(
+  self : Jbig2Budget,
+  w : Int32,
+  h : Int32,
+) -> Unit raise CodecError {
+  let pixels = w.to_int64() * h.to_int64()
+  let bytes = (w.to_int64() + 7L) / 8L * h.to_int64()
+  if pixels > self.symbol_pixels || bytes > self.symbol_bytes {
+    raise LimitExceeded("JBIG2 retained bitmaps")
+  }
+  self.symbol_pixels -= pixels
+  self.symbol_bytes -= bytes
+}
+
+///|
+fn jbig2_region_header(
+  seg : Bytes,
+  limits : Limits,
+) -> (Int32, Int32, Int32, Int32, Int32) raise CodecError {
+  if seg.length() < 18 {
+    raise CorruptContainer("truncated JBIG2 region")
+  }
+  let w = jbig2_u32_be(seg, 0)
+  let h = jbig2_u32_be(seg, 4)
+  let x = jbig2_u32_be(seg, 8)
+  let y = jbig2_u32_be(seg, 12)
+  if w == 0L || h == 0L {
+    raise CorruptContainer("empty JBIG2 region")
+  }
+  if w > limits.max_width.to_int64() ||
+    h > limits.max_height.to_int64() ||
+    x > 2147483647L ||
+    y > 2147483647L {
+    raise LimitExceeded("JBIG2 region dimensions")
+  }
+  ignore(checked_stride(w.to_int(), h.to_int(), limits))
+  (
+    w.to_int(),
+    h.to_int(),
+    x.to_int(),
+    y.to_int(),
+    jbig2_region_operator(seg[16]),
+  )
+}
+
+///|
+fn jbig2_mmr(
+  data : Bytes,
+  w : Int32,
+  h : Int32,
+  budget : Jbig2Budget,
+  limits : Limits,
+  eofb~ : Bool = false,
+) -> (Jbig2Bitmap, Int32) raise CodecError {
+  let params = FaxParams::new(
+    w,
+    h,
+    encoding=G4,
+    black_is_1=true,
+    end_of_block=false,
+  )
+  let (image, used) = decode_bare(
+    data,
+    params,
+    { ..limits, max_code_steps: budget.steps, },
+    false,
+  )
+  let reader = BitReader::new(data, false, {
+    ..limits,
+    max_code_steps: budget.steps,
+  })
+  reader.offset = used
+  if eofb {
+    read_eofb(reader)
+  }
+  budget.steps -= reader.offset
+  (Jbig2Bitmap::from_bitimage(image), ((reader.offset + 7L) >> 3).to_int())
+}
+
+///|
+fn Jbig2Bitmap::crop(
+  self : Jbig2Bitmap,
+  x : Int32,
+  y : Int32,
+  w : Int32,
+  h : Int32,
+  limits : Limits,
+) -> Jbig2Bitmap raise CodecError {
+  let out = Jbig2Bitmap::new(w, h, 0, limits)
+  for row in 0..<h {
+    for col in 0..<w {
+      out.set_pixel(col, row, self.get_pixel(x + col, y + row))
+    }
+  }
+  out
+}

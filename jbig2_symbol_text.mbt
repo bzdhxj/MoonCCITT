@@ -1,129 +1,237 @@
 ///|
-/// Decode a JBIG2 Symbol Dictionary segment payload (type 0).
-fn decode_jbig2_symbol_dictionary(
+priv struct BitmapContexts {
+  mode : Int32
+  at : Bytes
+  generic : FixedArray[Int32]
+  refinement : FixedArray[Int32]
+}
+
+///|
+fn Jbig2DecoderState::decode_dictionary(
+  self : Jbig2DecoderState,
+  header : Jbig2SegmentHeader,
   seg : Bytes,
-  budget : Jbig2Budget,
-  imported_syms : Array[Jbig2Bitmap],
   limits : Limits,
 ) -> Array[Jbig2Bitmap] raise CodecError {
+  let (symbols, custom, previous) = self.import_symbols(header)
   if seg.length() < 10 {
     raise CorruptContainer("truncated JBIG2 symbol dictionary header")
   }
+  let budget = self.budget
   let flags = jbig2_u16_be(seg, 0)
-  let sdhuff = (flags & 1) != 0
-  let sdrefagg = (flags & 2) != 0
-  let sdtemplate = (flags >> 10) & 3
-  let context_used = (flags & 0x0100) != 0
-  let context_retained = (flags & 0x0200) != 0
-  if sdhuff {
-    raise Unsupported("JBIG2 Huffman symbol dictionary")
+  let huffman = (flags & 1) != 0
+  let aggregate = (flags & 2) != 0
+  let template = (flags >> 10) & 3
+  let compact = (flags & 4096) != 0
+  if flags >= 8192 ||
+    (!huffman && (flags & 252) != 0) ||
+    (huffman && template != 0) ||
+    (
+      !aggregate &&
+      (compact || (flags & 128) != 0 || (huffman && (flags & 768) != 0))
+    ) {
+    raise CorruptContainer("invalid JBIG2 dictionary flags")
   }
-  if sdrefagg {
-    raise Unsupported("JBIG2 symbol dictionary refinement/aggregate coding")
+  let count = if huffman { 0 } else if template == 0 { 4 } else { 1 }
+  let mut pos = 2 + count * 2
+  let at = []
+  if pos > seg.length() - 8 {
+    raise CorruptContainer("truncated JBIG2 dictionary AT")
   }
-  if context_used || context_retained {
-    raise Unsupported("JBIG2 retained symbol dictionary contexts")
+  for i in 0..<count {
+    at.push(
+      jbig2_template_pixel(jbig2_i8(seg[2 + 2 * i]), jbig2_i8(seg[3 + 2 * i])),
+    )
   }
-  let at_count = if sdtemplate == 0 { 4 } else { 1 }
-  let mut cursor = 2
-  if seg.length() < cursor + at_count * 2 + 8 {
-    raise CorruptContainer("truncated JBIG2 symbol dictionary parameters")
+  let t = refinement_template(seg, pos, !aggregate || compact)
+  if !t.compact {
+    pos += 4
   }
-  let at : Array[(Int32, Int32)] = []
-  for i in 0..<at_count {
-    let ax = jbig2_i8(seg[cursor + i * 2])
-    let ay = jbig2_i8(seg[cursor + i * 2 + 1])
-    at.push(jbig2_template_pixel(ax, ay))
+  if pos > seg.length() - 8 {
+    raise CorruptContainer("missing JBIG2 symbol counts")
   }
-  cursor += at_count * 2
-  let num_ex_syms = jbig2_u32_be(seg, cursor)
-  let num_new_syms = jbig2_u32_be(seg, cursor + 4)
-  cursor += 8
-  if num_new_syms + imported_syms.length().to_int64() > 65536L ||
-    num_ex_syms > budget.exports ||
-    num_ex_syms > imported_syms.length().to_int64() + num_new_syms {
+  let exported_count = jbig2_u32_be(seg, pos)
+  let new_count = jbig2_u32_be(seg, pos + 4)
+  let total = new_count + symbols.length().to_int64()
+  if total > 65536L || exported_count > budget.exports || exported_count > total {
     raise LimitExceeded("JBIG2 symbol dictionary symbol count")
   }
-  let mq = MqDecoder::new(seg, cursor, budget)
-  let iadh = Jbig2IntDecoder::new()
-  let iadw = Jbig2IntDecoder::new()
-  let iaex = Jbig2IntDecoder::new()
-  let gb_contexts = FixedArray::make(jbig2_gb_context_size(sdtemplate), 0)
-  let new_syms : Array[Jbig2Bitmap] = []
-  let mut hc_height = 0
-  budget.exports -= num_ex_syms
-  while new_syms.length().to_int64() < num_new_syms {
-    let dh = match iadh.decode(mq) {
-      Some(v) => v
-      None => raise CorruptContainer("unexpected OOB in JBIG2 IADH")
+  budget.exports -= exported_count
+  let stream = symbol_stream(
+    seg,
+    pos + 8,
+    total.to_int(),
+    huffman,
+    true,
+    flags,
+    custom,
+    budget,
+    limits,
+  )
+  let mode = flags & 0x1C03
+  let offsets = seg[2:pos].to_owned()
+  let generic_size = if huffman || aggregate {
+    0
+  } else {
+    jbig2_gb_context_size(template)
+  }
+  let refine_size = if !aggregate { 0 } else if compact { 1024 } else { 8192 }
+  if (flags & 512) != 0 {
+    let bytes = (generic_size + refine_size).to_int64() * 4L
+    if bytes > budget.symbol_bytes {
+      raise LimitExceeded("retained JBIG2 coding contexts")
     }
-    let next_h = hc_height.to_int64() + dh.to_int64()
-    if next_h <= 0L || next_h > limits.max_height.to_int64() {
-      raise CorruptContainer("invalid JBIG2 symbol height class")
+    budget.symbol_bytes -= bytes
+  }
+  let contexts : BitmapContexts = if (flags & 256) != 0 {
+    guard previous is Some(id) &&
+      self.contexts.get(id) is Some(old) &&
+      old.mode == mode &&
+      old.at == offsets else {
+      raise CorruptContainer("incompatible JBIG2 coding contexts")
     }
-    hc_height = next_h.to_int()
-    let first_symbol = new_syms.length()
-    let mut sym_width = 0
-    while true {
-      match iadw.decode(mq) {
-        None => break
-        Some(dw) => {
-          if new_syms.length().to_int64() >= num_new_syms {
-            raise CorruptContainer(
-              "JBIG2 symbol dictionary exceeded SDNUMNEWSYMS",
-            )
-          }
-          let next_w = sym_width.to_int64() + dw.to_int64()
-          if next_w <= 0L || next_w > limits.max_width.to_int64() {
-            raise CorruptContainer("invalid JBIG2 symbol width")
-          }
-          sym_width = next_w.to_int()
-          let pixels = sym_width.to_int64() * hc_height.to_int64()
-          let bytes = (sym_width.to_int64() + 7L) / 8L * hc_height.to_int64()
-          if pixels > budget.symbol_pixels || bytes > budget.symbol_bytes {
-            raise LimitExceeded("JBIG2 symbol dictionary size")
-          }
-          budget.symbol_pixels -= pixels
-          budget.symbol_bytes -= bytes
-          let sym = decode_generic_region_mq_with(
-            mq, gb_contexts, sym_width, hc_height, sdtemplate, false, at, limits,
-          )
-          new_syms.push(sym)
+    {
+      mode,
+      at: offsets,
+      generic: old.generic.copy(),
+      refinement: old.refinement.copy(),
+    }
+  } else {
+    {
+      mode,
+      at: offsets,
+      generic: FixedArray::make(generic_size, 0),
+      refinement: FixedArray::make(refine_size, 0),
+    }
+  }
+  let mut height = 0L
+  while symbols.length() < total.to_int() {
+    height += stream.integer("DH").to_int64()
+    if height <= 0L || height > limits.max_height.to_int64() {
+      raise CorruptContainer("invalid JBIG2 symbol height")
+    }
+    let h = height.to_int()
+    let mut width = 0L
+    let mut combined = 0L
+    let widths : Array[Int32] = []
+    let start = symbols.length()
+    while stream.read("DW") is Some(dw) {
+      if start + widths.length() >= total.to_int() {
+        raise CorruptContainer("exceeded SDNUMNEWSYMS")
+      }
+      width += dw.to_int64()
+      if width <= 0L || width > limits.max_width.to_int64() {
+        raise CorruptContainer("invalid JBIG2 symbol width")
+      }
+      let w = width.to_int()
+      budget.reserve_bitmap(w, h)
+      widths.push(w)
+      combined += width
+      if aggregate {
+        let n = stream.integer("AI")
+        if n <= 0 || n > 1000000 {
+          raise CorruptContainer("invalid JBIG2 aggregate size")
         }
+        if n == 1 {
+          let id = stream.integer("ID")
+          if id < 0 || id >= symbols.length() {
+            raise CorruptContainer("invalid refinement symbol ID")
+          }
+          symbols.push(
+            stream.refine(
+              symbols[id],
+              w,
+              h,
+              0,
+              0,
+              t,
+              contexts.refinement,
+              budget,
+              limits,
+            ),
+          )
+        } else {
+          symbols.push(
+            decode_instances(
+              stream,
+              symbols,
+              w,
+              h,
+              0x12,
+              n.to_int64(),
+              t,
+              contexts.refinement,
+              budget,
+              limits,
+            ),
+          )
+        }
+      } else if stream is Arithmetic(mq, _, _) {
+        symbols.push(
+          decode_generic_region_mq_with(
+            mq,
+            contexts.generic,
+            w,
+            h,
+            template,
+            false,
+            at,
+            limits,
+          ),
+        )
       }
     }
-    if new_syms.length() == first_symbol {
+    if widths.is_empty() {
       raise CorruptContainer("empty JBIG2 height class")
     }
+    if !aggregate && stream is Prefix(reader, _, _) {
+      if combined > limits.max_width.to_int64() {
+        raise LimitExceeded("JBIG2 collective width")
+      }
+      let size = stream.integer("BMSIZE")
+      let w = combined.to_int()
+      let stride = checked_stride(w, h, limits)
+      budget.charge_pixels(combined * height)
+      let collective = if size == 0 {
+        Jbig2Bitmap::from_bitimage({
+          width: w,
+          height: h,
+          data: reader.block(stride * h),
+        })
+      } else {
+        jbig2_mmr(reader.block(size), w, h, budget, limits).0
+      }
+      let mut x = 0
+      for sw in widths {
+        symbols.push(collective.crop(x, 0, sw, h, limits))
+        x += sw
+      }
+    }
   }
-  let all_syms : Array[Jbig2Bitmap] = []
-  for s in imported_syms {
-    all_syms.push(s)
-  }
-  for s in new_syms {
-    all_syms.push(s)
-  }
-  let exported : Array[Jbig2Bitmap] = []
-  let mut ex_flag = false
+  let exported = []
+  let mut export_run = false
   let mut idx = 0
-  while idx < all_syms.length() {
-    let run = match iaex.decode(mq) {
-      Some(v) => v
-      None => raise CorruptContainer("unexpected OOB in JBIG2 IAEX")
+  let mut previous_zero = false
+  while idx < symbols.length() {
+    let run = stream.integer("EX")
+    if run < 0 || run > symbols.length() - idx || (previous_zero && run == 0) {
+      raise CorruptContainer("invalid JBIG2 export run")
     }
-    if run < 0 || idx.to_int64() + run.to_int64() > all_syms.length().to_int64() {
-      raise CorruptContainer("JBIG2 IAEX run out of range")
-    }
-    if ex_flag {
+    previous_zero = run == 0
+    if export_run {
       for k in 0..<run {
-        exported.push(all_syms[idx + k])
+        exported.push(symbols[idx + k])
       }
     }
     idx += run
-    ex_flag = !ex_flag
+    export_run = !export_run
   }
-  if exported.length().to_int64() != num_ex_syms {
+  if exported.length().to_int64() != exported_count {
     raise CorruptContainer("JBIG2 exported symbol count mismatch")
+  }
+  stream.finish(budget)
+  if (flags & 512) != 0 {
+    self.contexts[header.number] = contexts
   }
   exported
 }
@@ -143,34 +251,80 @@ fn jbig2_ceil_log2(n : Int32) -> Int32 {
 }
 
 ///|
-/// Decode a JBIG2 Text Region segment payload (types 4, 6, 7).
 fn decode_jbig2_text_region(
   seg : Bytes,
   budget : Jbig2Budget,
   syms : Array[Jbig2Bitmap],
+  custom : Array[Jbig2Huffman],
   limits : Limits,
 ) -> (Jbig2Bitmap, Int32, Int32, Int32) raise CodecError {
   if seg.length() < 23 {
-    raise CorruptContainer("truncated JBIG2 text region header")
+    raise CorruptContainer("truncated JBIG2 text header")
   }
-  let width = jbig2_u32_be(seg, 0)
-  let height = jbig2_u32_be(seg, 4)
-  let x = jbig2_u32_be(seg, 8)
-  let y = jbig2_u32_be(seg, 12)
-  let ext_comb_op = jbig2_region_operator(seg[16])
-  if width <= 0L || height <= 0L {
-    raise CorruptContainer("invalid JBIG2 text region dimensions")
-  }
-  if width > limits.max_width.to_int64() ||
-    height > limits.max_height.to_int64() {
-    raise LimitExceeded("JBIG2 text region dimensions")
-  }
-  if x > 2147483647L || y > 2147483647L {
-    raise LimitExceeded("JBIG2 text region offset")
-  }
+  let (w, h, x, y, op) = jbig2_region_header(seg, limits)
   let flags = jbig2_u16_be(seg, 17)
-  let sbhuff = (flags & 1) != 0
-  let sbrefine = (flags & 2) != 0
+  let huffman = (flags & 1) != 0
+  let refine = (flags & 2) != 0
+  let selectors = if huffman { jbig2_u16_be(seg, 19) } else { 0 }
+  if selectors >= 32768 || (!refine && selectors >= 64) {
+    raise CorruptContainer("invalid JBIG2 text selectors")
+  }
+  let mut pos = if huffman { 21 } else { 19 }
+  let t = refinement_template(seg, pos, !refine || (flags & 32768) != 0)
+  if !t.compact {
+    pos += 4
+  }
+  if pos > seg.length() - 4 {
+    raise CorruptContainer("missing JBIG2 instance count")
+  }
+  let n = jbig2_u32_be(seg, pos)
+  if n > 1000000L {
+    raise LimitExceeded("JBIG2 text region symbol instances")
+  }
+  if n > 0L && syms.is_empty() {
+    raise CorruptContainer("JBIG2 text region references no symbols")
+  }
+  let stream = symbol_stream(
+    seg,
+    pos + 4,
+    syms.length(),
+    huffman,
+    false,
+    selectors,
+    custom,
+    budget,
+    limits,
+  )
+  let contexts = FixedArray::make(
+    if !refine {
+      0
+    } else if t.compact {
+      1024
+    } else {
+      8192
+    },
+    0,
+  )
+  let bitmap = decode_instances(
+    stream, syms, w, h, flags, n, t, contexts, budget, limits,
+  )
+  stream.finish(budget)
+  (bitmap, x, y, op)
+}
+
+///|
+fn decode_instances(
+  stream : SymbolStream,
+  syms : Array[Jbig2Bitmap],
+  width : Int32,
+  height : Int32,
+  flags : Int32,
+  num_instances : Int64,
+  template : RefinementTemplate,
+  contexts : FixedArray[Int32],
+  budget : Jbig2Budget,
+  limits : Limits,
+) -> Jbig2Bitmap raise CodecError {
   let log_sb_strips = (flags >> 2) & 3
   let sb_strips = 1 << log_sb_strips
   let ref_corner = (flags >> 4) & 3
@@ -183,41 +337,13 @@ fn decode_jbig2_text_region(
   } else {
     raw_ds_offset
   }
-  if sbhuff {
-    raise Unsupported("JBIG2 Huffman text region")
-  }
-  if sbrefine {
-    raise Unsupported("JBIG2 text region refinement")
-  }
-  let num_instances = jbig2_u32_be(seg, 19)
-  if num_instances > 1000000L {
-    raise LimitExceeded("JBIG2 text region symbol instances")
-  }
-  if num_instances > 0L && syms.is_empty() {
-    raise CorruptContainer("JBIG2 text region references no symbols")
-  }
-  let region = Jbig2Bitmap::new(
-    width.to_int(),
-    height.to_int(),
-    sb_def_pixel,
-    limits,
-  )
-  let mq = MqDecoder::new(seg, 23, budget)
-  let iadt = Jbig2IntDecoder::new()
-  let iafs = Jbig2IntDecoder::new()
-  let iads = Jbig2IntDecoder::new()
-  let iait = Jbig2IntDecoder::new()
-  let sym_code_len = jbig2_ceil_log2(syms.length())
-  let iaid = Jbig2IaidDecoder::new(sym_code_len, limits)
-  let initial_t = match iadt.decode(mq) {
-    Some(v) => v
-    None => raise CorruptContainer("unexpected OOB in initial JBIG2 IADT")
-  }
+  let region = Jbig2Bitmap::new(width, height, sb_def_pixel, limits)
+  let initial_t = stream.integer("DT")
   let mut strip_t = -initial_t.to_int64() * sb_strips.to_int64()
   let mut first_s = 0L
   let mut instances = 0L
   while instances < num_instances {
-    let dt = match iadt.decode(mq) {
+    let dt = match stream.read("DT") {
       Some(v) => v
       None => raise CorruptContainer("unexpected OOB in JBIG2 IADT")
     }
@@ -226,7 +352,7 @@ fn decode_jbig2_text_region(
     let mut cur_s = 0L
     while true {
       if first_in_strip {
-        let dfs = match iafs.decode(mq) {
+        let dfs = match stream.read("FS") {
           Some(v) => v
           None => raise CorruptContainer("unexpected OOB in JBIG2 IAFS")
         }
@@ -234,7 +360,7 @@ fn decode_jbig2_text_region(
         cur_s = first_s
         first_in_strip = false
       } else {
-        match iads.decode(mq) {
+        match stream.read("DS") {
           None => break
           Some(ids) => cur_s += ids.to_int64() + sb_ds_offset.to_int64()
         }
@@ -245,7 +371,7 @@ fn decode_jbig2_text_region(
       let cur_t = if sb_strips == 1 {
         0L
       } else {
-        match iait.decode(mq) {
+        match stream.read("IT", raw=log_sb_strips) {
           Some(v) => v.to_int64()
           None => raise CorruptContainer("unexpected OOB in JBIG2 IAIT")
         }
@@ -254,11 +380,39 @@ fn decode_jbig2_text_region(
         raise CorruptContainer("JBIG2 symbol outside text strip")
       }
       let t = strip_t + cur_t
-      let sym_id = iaid.decode(mq)
+      let sym_id = stream.integer("ID")
       if sym_id < 0 || sym_id >= syms.length() {
         raise CorruptContainer("JBIG2 text region symbol ID out of range")
       }
-      let sym = syms[sym_id]
+      let base = syms[sym_id]
+      let ri = if (flags & 2) != 0 { stream.integer("RI", raw=1) } else { 0 }
+      let sym = match ri {
+        0 => base
+        1 => {
+          let dw = stream.integer("RDW")
+          let dh = stream.integer("RDH")
+          let w = base.width.to_int64() + dw.to_int64()
+          let h = base.height.to_int64() + dh.to_int64()
+          if w <= 0L ||
+            h <= 0L ||
+            w > limits.max_width.to_int64() ||
+            h > limits.max_height.to_int64() {
+            raise CorruptContainer("invalid refined symbol dimensions")
+          }
+          stream.refine(
+            base,
+            w.to_int(),
+            h.to_int(),
+            dw,
+            dh,
+            template,
+            contexts,
+            budget,
+            limits,
+          )
+        }
+        _ => raise CorruptContainer("invalid JBIG2 refinement indicator")
+      }
       let wi = sym.width.to_int64()
       let hi = sym.height.to_int64()
       if !transposed && (ref_corner == 2 || ref_corner == 3) {
@@ -295,5 +449,5 @@ fn decode_jbig2_text_region(
       instances += 1L
     }
   }
-  (region, x.to_int(), y.to_int(), ext_comb_op)
+  region
 }

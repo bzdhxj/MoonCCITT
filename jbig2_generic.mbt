@@ -55,6 +55,7 @@ fn decode_generic_region_mq_with(
   template : Int32,
   tpgdon : Bool,
   at : Array[(Int32, Int32)],
+  skip? : Jbig2Bitmap,
   limits : Limits,
 ) -> Jbig2Bitmap raise CodecError {
   let bitmap = Jbig2Bitmap::new(width, height, 0, limits)
@@ -76,6 +77,9 @@ fn decode_generic_region_mq_with(
       }
     }
     for x in 0..<width {
+      if skip is Some(mask) && mask.get_pixel(x, y) != 0 {
+        continue
+      }
       let cx = match template {
         0 =>
           (bitmap.get_pixel(x + at3x, y + at3y) << 15) |
@@ -147,24 +151,7 @@ fn decode_jbig2_generic_region(
   budget : Jbig2Budget,
   limits : Limits,
 ) -> (Jbig2Bitmap, Int32, Int32, Int32) raise CodecError {
-  if seg.length() < 18 {
-    raise CorruptContainer("truncated JBIG2 generic region header")
-  }
-  let width = jbig2_u32_be(seg, 0)
-  let height = jbig2_u32_be(seg, 4)
-  let x = jbig2_u32_be(seg, 8)
-  let y = jbig2_u32_be(seg, 12)
-  let comb_op = jbig2_region_operator(seg[16])
-  if width <= 0L || height <= 0L {
-    raise CorruptContainer("invalid JBIG2 generic region dimensions")
-  }
-  if width > limits.max_width.to_int64() ||
-    height > limits.max_height.to_int64() {
-    raise LimitExceeded("JBIG2 generic region dimensions")
-  }
-  if x > 2147483647L || y > 2147483647L {
-    raise LimitExceeded("JBIG2 generic region offset")
-  }
+  let (w, h, x, y, comb_op) = jbig2_region_header(seg, limits)
   let flags = seg[17].to_int()
   let mmr = (flags & 1) != 0
   let template = (flags >> 1) & 3
@@ -173,25 +160,9 @@ fn decode_jbig2_generic_region(
   if ext_template || (flags & 0xE0) != 0 {
     raise Unsupported("JBIG2 extended generic template")
   }
-  let w = width.to_int()
-  let h = height.to_int()
   if mmr {
-    let payload = seg[18:].to_owned()
-    let params = FaxParams::new(
-      w,
-      h,
-      encoding=G4,
-      black_is_1=true,
-      end_of_block=false,
-    )
-    let (img, used) = decode_bare(
-      payload,
-      params,
-      { ..limits, max_code_steps: budget.steps, },
-      false,
-    )
-    budget.steps -= used
-    return (Jbig2Bitmap::from_bitimage(img), x.to_int(), y.to_int(), comb_op)
+    let (bitmap, _) = jbig2_mmr(seg[18:].to_owned(), w, h, budget, limits)
+    return (bitmap, x, y, comb_op)
   }
   let at_count = if template == 0 { 4 } else { 1 }
   let header_len = 18 + at_count * 2
@@ -209,5 +180,5 @@ fn decode_jbig2_generic_region(
   let bitmap = decode_generic_region_mq_with(
     mq, contexts, w, h, template, tpgdon, at, limits,
   )
-  (bitmap, x.to_int(), y.to_int(), comb_op)
+  (bitmap, x, y, comb_op)
 }

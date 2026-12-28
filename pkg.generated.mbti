@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "bzdhxj/MoonCCITT"
 
 import {
@@ -11,6 +11,8 @@ pub fn bitimage_to_pbm(BitImage, limits? : Limits) -> Result[Bytes, CodecError]
 pub fn decode_ccitt(Bytes, FaxParams, limits? : Limits) -> Result[BitImage, CodecError]
 
 pub fn decode_jbig2(Bytes, globals? : Bytes, limits? : Limits) -> Result[BitImage, CodecError]
+
+pub fn decode_jbig2_pages(Bytes, globals? : Bytes, limits? : Limits) -> Result[Array[BitImage], CodecError]
 
 pub fn decode_pdf_ccitt(Bytes, params? : PdfCcittParams, limits? : Limits) -> Result[BitImage, CodecError]
 
